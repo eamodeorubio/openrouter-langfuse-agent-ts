@@ -5,6 +5,7 @@ import { z } from 'zod';
 import { createClient } from '../src/client.js';
 import { nextOffset, searchModels } from '../src/tools/searchModels.js';
 import { recordedModelsList } from './fixtures.js';
+import { serveUnfiltered } from './unfilteredList.js';
 
 vi.mock('node:timers/promises', () => ({ setTimeout: async () => undefined }));
 
@@ -16,6 +17,7 @@ type Args = ReturnType<typeof searchModels.parameters.parse>;
 /** Runs the tool with the given arguments and gives back the query the API saw. */
 const queryFor = async (args: Record<string, unknown>) => {
   let seen: Record<string, string> = {};
+  serveUnfiltered(recordedModelsList.data);
   nock(HOST)
     .get('/api/v1/models')
     .query((query) => {
@@ -146,10 +148,6 @@ describe('search_models request', () => {
       { supported_parameters: 'tools,reasoning' },
     ],
     [{ min_context_length: 200000 }, { context: '200000' }],
-    [{ min_prompt_price: 0.5 }, { min_price: '0.5' }],
-    [{ max_prompt_price: 2 }, { max_price: '2' }],
-    [{ min_completion_price: 1 }, { min_output_price: '1' }],
-    [{ max_completion_price: 10 }, { max_output_price: '10' }],
     [{ architecture: 'Claude' }, { arch: 'Claude' }],
     [
       { authors: ['openai', 'anthropic'] },
@@ -196,6 +194,7 @@ describe('search_models request', () => {
   });
 
   it('sends the key as a bearer token', async () => {
+    serveUnfiltered(recordedModelsList.data);
     const scope = nock(HOST, {
       reqheaders: { authorization: 'Bearer sk-test-key' },
     })
@@ -215,6 +214,7 @@ describe('search_models result', () => {
     body: unknown,
     args: Record<string, unknown> = {},
   ) => {
+    serveUnfiltered((body as { data: object[] }).data);
     nock(HOST).get('/api/v1/models').query(true).reply(200, body);
     const result = await searchModels.run(parse(args).data as Args, {
       client,
@@ -336,6 +336,7 @@ describe('search_models result', () => {
   });
 
   it('reports a page whose models lack a required field as a malformed response', async () => {
+    serveUnfiltered(recordedModelsList.data);
     const { pricing: _dropped, ...noPricing } = recordedModelsList
       .data[0] as Record<string, unknown>;
     nock(HOST)
@@ -354,6 +355,7 @@ describe('search_models result', () => {
   });
 
   it('reports a 404 as an API error, since a search has no model to miss', async () => {
+    serveUnfiltered(recordedModelsList.data);
     nock(HOST)
       .get('/api/v1/models')
       .query(true)
@@ -368,6 +370,7 @@ describe('search_models result', () => {
   });
 
   it('reports an API failure as a result for the model', async () => {
+    serveUnfiltered(recordedModelsList.data);
     nock(HOST)
       .get('/api/v1/models')
       .query(true)

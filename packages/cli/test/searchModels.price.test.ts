@@ -8,6 +8,7 @@ import { callTool, functionTools, TOOLS } from '../src/tools/registry.js';
 import { SORTS, searchModels } from '../src/tools/searchModels.js';
 import type { ToolContext } from '../src/tools/types.js';
 import { recordedModelsList } from './fixtures.js';
+import { serveUnfiltered } from './unfilteredList.js';
 
 vi.mock('node:timers/promises', () => ({ setTimeout: async () => undefined }));
 
@@ -77,8 +78,9 @@ const pageOf = (result: Awaited<ReturnType<typeof call>>) => {
   };
 };
 
-/** Answers every request to the list endpoint with the page, and records the queries it saw. */
-const serve = (body: unknown, times = 1) => {
+/** Answers every request to the list endpoint with the page, and records the queries it saw. The unfiltered list holds the same models, and its reads are not recorded. */
+const serve = (body: { data: object[] }, times = 1) => {
+  serveUnfiltered(body.data);
   const seen: Record<string, string>[] = [];
   nock(HOST)
     .get('/api/v1/models')
@@ -312,6 +314,7 @@ describe('search_models price sorts and the cache', () => {
   });
 
   it('follows the next link until the API has no more, with the offset it reached', async () => {
+    serveUnfiltered(CATALOG);
     const seen: string[] = [];
     nock(HOST)
       .get('/api/v1/models')
@@ -338,6 +341,7 @@ describe('search_models price sorts and the cache', () => {
   });
 
   it('gives the failure of a fetch to every call that waited on it, and fetches again on the next call', async () => {
+    serveUnfiltered(CATALOG);
     nock(HOST)
       .get('/api/v1/models')
       .query(true)
@@ -359,6 +363,7 @@ describe('search_models price sorts and the cache', () => {
   });
 
   it('does not keep a fetch that failed on its second page', async () => {
+    serveUnfiltered(CATALOG);
     nock(HOST)
       .get('/api/v1/models')
       .query((query) => query.offset === '0')
@@ -380,6 +385,7 @@ describe('search_models price sorts and the cache', () => {
 
   it('asks the model to narrow the filters when the matches fill more than 5 pages, and keeps nothing', async () => {
     const seen: Record<string, string>[] = [];
+    serveUnfiltered(CATALOG);
     nock(HOST)
       .get('/api/v1/models')
       .query((query) => {
@@ -619,6 +625,7 @@ describe('search_models schema offered to the model', () => {
     (name, pattern) => {
       expect(description(name)).toMatch(pattern);
       expect(description(name)).toMatch(/free model has price 0/);
+      expect(description(name)).toContain('A model with no price fails it.');
     },
   );
 
@@ -630,7 +637,7 @@ describe('search_models schema offered to the model', () => {
   it('says in the tool description that the tool applies price sorts and paid_only over every match', () => {
     const [tool] = functionTools([searchModels]) as FunctionTools;
     expect(tool?.function.description).toMatch(
-      /Price sorts and paid_only are applied by this tool over every match/,
+      /Price sorts, price bounds and paid_only are applied by this tool over every match/,
     );
   });
 });

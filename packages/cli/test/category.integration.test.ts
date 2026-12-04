@@ -57,6 +57,7 @@ describe('a question that needs a search by category', () => {
       ]),
     );
     api.replyGet('/models', 200, CATEGORY_LIST);
+    api.replyUnfiltered(200, CATEGORY_LIST);
     api.reply(200, sseBody(contentChunk('c/z'), usageChunk()));
     const nothing = { write: () => {} };
 
@@ -73,7 +74,10 @@ describe('a question that needs a search by category', () => {
     );
 
     expect(code).toBe(0);
-    const [get] = api.sent.filter((sent) => sent.method === 'GET');
+    const [get] = api.sent.filter(
+      (sent) =>
+        sent.method === 'GET' && sent.query.get('output_modalities') !== 'all',
+    );
     expect([...(get?.query ?? [])].sort()).toEqual([
       ['category', 'programming'],
       ['sort', 'newest'],

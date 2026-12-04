@@ -45,7 +45,7 @@ A model that keeps asking for lookups gets stopped. After eight rounds that end 
 
 ## Searching the catalog
 
-`search_models` asks OpenRouter to filter and sort its catalog, so the model can request "the ten cheapest models with a 200k context window that can call tools" and receive just those, instead of the whole catalog. Every argument is optional, and the ones the model gives are passed to OpenRouter. The exceptions are the price sorts below, which the tool applies itself, and, in a search by category, the page and the required parameters, described after the table.
+`search_models` asks OpenRouter to filter and sort its catalog, so the model can request "the ten cheapest models with a 200k context window that can call tools" and receive just those, instead of the whole catalog. Every argument is optional, and the ones the model gives are passed to OpenRouter. The exceptions are the price sorts and the four price bounds, which the tool applies itself, and, in a search by category, the page and the required parameters. All are described below.
 
 | Argument                                       | What it does                                                                |
 | ---------------------------------------------- | --------------------------------------------------------------------------- |
@@ -72,6 +72,18 @@ A search by `category` takes another route, because OpenRouter will not combine 
 
 The list is short, between 11 and 20 models in each category when this was written, so the cheapest model of a category may not be the cheapest model in the catalog that could do the job. The description of the argument tells the model as much. If OpenRouter ever offers a second page of a category, the tool cannot fetch it, so it returns none of the list and asks the model to search without the category.
 
+### Which price a search quotes
+
+OpenRouter lists one input price and one output price for each model, and a filter can change them. Ask its catalog for the models that can call tools, and many come back at a lower price than the unfiltered catalog gives them. Often the figure is the price of a flex endpoint, a slower tier that serves a request only when the request asks for it. A cost estimate built on such a figure can come out at half the bill.
+
+So a search uses two lists. The filtered list supplies the models, which any price bound then narrows. The prices, which this page calls listing prices, come from the unfiltered list: the catalog read with no filter at all. Within a run, a model shows the same price in every search, whatever the search asked for. A model that the unfiltered list lacks shows `null` for both prices.
+
+A listing price names no endpoint. A model may be served by several, each with its own price, and some cost more than the listing price while others cost less. The description of `search_models` tells the answering model the same.
+
+The price bounds and the price sorts judge the listing price too, which is why the tool applies them itself. A bound includes its value, and a model without a price fails every bound on that price.
+
+The tool reads the unfiltered list once in a run, on the first search, and keeps it. If that read fails, the search fails with the API's message, and the next search tries the read again. The tool never falls back to the prices of a filtered list.
+
 ### Benchmark scores
 
 The catalog carries scores from Artificial Analysis, and `search_models` can rank by them. Besides `intelligence-high-to-low`, there is a sort for each of nine others: `finance-and-accounting`, `strategy-and-ops`, `legal`, `healthcare-and-medical`, `engineering`, `economics`, `cyber`, `openness` and `multilingual`, each followed by `-high-to-low`. OpenRouter does the ranking. A search sorted this way shows the score it ranked by in every entry, beside the intelligence index, so the model can read the number as well as the order. Only the intelligence index has a floor argument, `min_intelligence_index`.
@@ -90,7 +102,7 @@ So the tool does the price sorts itself, and offers six: `input-price-low-to-hig
 
 A question about the cheapest model that says nothing about usage has no single answer. The system message tells the model to rank by the blend at the default mix, and to say which mix it assumed. It ranks by one price alone only when one price alone matters, such as input for a long prompt.
 
-To sort, the tool reads every match of the other filters from OpenRouter, up to 5,000 models, and keeps them in memory for the rest of the run. The catalog holds a few hundred models today, so that is one request. A second page, another price sort or `paid_only` over the same matches costs no further request. Past 5,000 matches the tool answers with an error that asks for narrower filters. A free model has a price of 0 and comes first in a low-to-high order; `paid_only` drops it, along with models whose price OpenRouter does not give. The tool tells the model to send `paid_only` only when the user asks for a paid model, since a free model is a valid answer to a plain "cheapest" question. The other orders, such as `newest` or `context-high-to-low`, stay with OpenRouter, which applies them to one page. In a search by category OpenRouter orders the whole list, and the tool asks for that list again for each page.
+To sort by price, or to apply a price bound, the tool reads every match of the other filters from OpenRouter, up to 5,000 models, and keeps them in memory for the rest of the run. The catalog holds a few hundred models today, so that is one request, beside the one for the unfiltered list. A second page, another price sort, another bound or `paid_only` over the same matches costs no further request. A bound beside one of OpenRouter's own orders, such as `newest`, keeps that order, and a different order means a new read. Past 5,000 matches the tool answers with an error that asks for narrower filters. A free model has a price of 0 and comes first in a low-to-high order; `paid_only` drops it, along with models whose price OpenRouter does not give. The tool tells the model to send `paid_only` only when the user asks for a paid model, since a free model is a valid answer to a plain "cheapest" question. The other orders, such as `newest` or `context-high-to-low`, stay with OpenRouter, which applies them to one page. In a search by category OpenRouter orders the whole list, and a search with neither a price sort nor a price bound asks for that list again for each page.
 
 A model missing either price comes last in a blended sort. A model that asks for something the tool does not accept is told what to send instead. A request for `pricing-low-to-high` gets the three price sorts that replace it, `paid_only` without a price sort gets the list of price sorts, and `input_per_output` without a blended sort is refused with the two blended sorts to choose from.
 
@@ -98,7 +110,7 @@ Each entry in the answer is compact: the slug and name, the creation date, the c
 
 Every result stays in the conversation and is sent again with each later request, so a large page costs tokens on every round. The run below, whose model asked for a page of 50, used 11,010 prompt tokens across its two rounds. The two-lookup comparison above used 2,678. The model chooses the page size; the limit of 50 caps it.
 
-Here is a real run, recorded before the price sorts existed. Its model made a single search and asked for a page of 50. The `pricing-low-to-high` it chose is no longer offered; the free models led the list either way:
+Here is a real run, recorded before the price sorts and the listing prices existed, so its figures come from the filtered list. Its model made a single search and asked for a page of 50. The `pricing-low-to-high` it chose is no longer offered; the free models led the list either way:
 
 ```text
 $ ask-openrouter --model anthropic/claude-haiku-4.5 --verbose -q "Find me the 3 cheapest models that support tool calling and have at least a 200k context window. Give prices per million tokens."

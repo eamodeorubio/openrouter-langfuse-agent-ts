@@ -25,6 +25,7 @@ import {
   sseBody,
   toolRound,
   usageChunk,
+  wholeCatalog,
 } from './fixtures.js';
 import { sink } from './sink.js';
 
@@ -342,6 +343,7 @@ describe('a traced question that needs tools', () => {
       ]),
     );
     api.replyGet('/models', 200, recordedModelsList);
+    api.replyUnfiltered(200, wholeCatalog(recordedModelsList.data));
     api.reply(200, sseBody(contentChunk('Free.'), usageChunk()));
     await cli(['-q', 'Cheapest?']);
     const [search] = exporter

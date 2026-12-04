@@ -290,6 +290,13 @@ export const toolRound = (
   return sseBody(...chunks);
 };
 
+/** A whole list of these models in one reply, as the unfiltered list of a fake API answers. */
+export const wholeCatalog = (models: object[]) => ({
+  data: models,
+  total_count: models.length,
+  links: { next: null },
+});
+
 /** Two models of a catalog search, recorded from the live API: sorted by price, tools required. */
 export const recordedModelsList = load('models-list.200.json') as {
   data: Record<string, unknown>[];

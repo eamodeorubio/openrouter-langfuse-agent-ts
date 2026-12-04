@@ -5,6 +5,7 @@ import {
 } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { PassThrough } from 'node:stream';
+import { isUnfilteredQuery } from './unfilteredList.js';
 
 export interface Sent {
   method: string;
@@ -82,6 +83,8 @@ export interface FakeApi {
   reply(status: number, body: unknown): void;
   /** Queues one response for `GET` of `path` (without the query), such as `/model/openai/gpt-5`. */
   replyGet(path: string, status: number, body: unknown): void;
+  /** Queues one response for a read of the unfiltered list: `GET /models` asked for every output modality and nothing else but a page. */
+  replyUnfiltered(status: number, body: unknown): void;
   /** Like `replyGet`, but the response waits until the returned function is called. */
   holdGet(path: string, status: number, body: unknown): () => void;
   /** Queues the same response `times` times, enough to outlast the retries. */
@@ -94,6 +97,17 @@ export interface FakeApi {
   reset(): void;
   close(): Promise<void>;
 }
+
+const UNFILTERED = '/models?unfiltered';
+
+/** What a GET asks for: its path under the API, or the unfiltered list. */
+const getKey = (url: URL): string => {
+  const path = url.pathname.replace(/^\/api\/v1/, '');
+  return path === '/models' &&
+    isUnfilteredQuery(Object.fromEntries(url.searchParams))
+    ? UNFILTERED
+    : path;
+};
 
 const readBody = async (request: IncomingMessage): Promise<string> => {
   let body = '';
@@ -152,9 +166,7 @@ export const startFakeApi = async (): Promise<FakeApi> => {
       return;
     }
     const respond =
-      method === 'GET'
-        ? getQueues.get(url.pathname.replace(/^\/api\/v1/, ''))?.shift()
-        : queue.shift();
+      method === 'GET' ? getQueues.get(getKey(url))?.shift() : queue.shift();
     if (!respond) {
       response.writeHead(501, { 'content-type': 'application/json' });
       response.end(
@@ -175,6 +187,9 @@ export const startFakeApi = async (): Promise<FakeApi> => {
       const queued = getQueues.get(path) ?? [];
       queued.push(jsonResponder(status, body));
       getQueues.set(path, queued);
+    },
+    replyUnfiltered(status, body) {
+      api.replyGet(UNFILTERED, status, body);
     },
     holdGet(path, status, body) {
       let release = () => {};
