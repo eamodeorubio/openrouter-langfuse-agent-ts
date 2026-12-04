@@ -57,7 +57,7 @@ Every price a tool returns SHALL be a number in USD per million tokens, converte
 - **THEN** the tool values are `3`, `1.5` and `0.07`
 
 ### Requirement: search_models arguments
-`search_models` SHALL accept the arguments below, all optional, and SHALL send each given one to `GET /api/v1/models` under the API's own name, except `input_per_output`, `paid_only` and the price sorts, which the tool applies itself. A `null` value SHALL be read as the argument being absent. Unknown arguments SHALL fail validation.
+`search_models` SHALL accept the arguments below, all optional, and SHALL send each given one to `GET /api/v1/models` under the API's own name, except `input_per_output`, `paid_only`, the price sorts and the four price bounds, which the tool applies itself. A `null` value SHALL be read as the argument being absent. Unknown arguments SHALL fail validation.
 
 #### Scenario: Accepted arguments
 - **WHEN** the model sends an argument of the table
@@ -255,7 +255,7 @@ With `paid_only: true` and a price sort, `search_models` SHALL drop every model 
 - **THEN** `total` is 237 and no free or unpriced model appears on any page
 
 ### Requirement: Price sorts use one fetch per filter set
-A price sort SHALL read every match of the API filters through as many pages as it takes, and keep the result in memory for the rest of the run. A later call with the same API filters, and any other sort, `paid_only`, `input_per_output`, `limit` or `offset`, SHALL make no request. A failed fetch SHALL NOT be kept. A call with an API sort SHALL fetch one page and keep nothing.
+A price sort or a price bound SHALL read every match of the API filters, with the API sort if any, through as many pages as it takes, and keep it for the run. A later call with the same API filters and API sort SHALL read them no more, whatever its price sort, bounds, `paid_only`, `input_per_output`, `limit` or `offset`. A failed fetch SHALL NOT be kept. A call with neither SHALL fetch one page of matches and keep no match.
 
 #### Scenario: Paging through a sort
 - **WHEN** the model asks for `input-price-low-to-high` with `limit: 10`, then again with `offset: 10`
@@ -276,6 +276,14 @@ A price sort SHALL read every match of the API filters through as many pages as 
 #### Scenario: Too many matches
 - **WHEN** the matches would take more than 5 pages of 1000
 - **THEN** the call returns a tool result that asks the model to narrow the filters, and nothing is kept
+
+#### Scenario: Another bound
+- **WHEN** the model searches with `max_prompt_price: 1`, then with `max_prompt_price: 2` and the same other arguments
+- **THEN** the second call makes no request
+
+#### Scenario: Too many matches under a bound
+- **WHEN** a call with a price bound matches more than 5 pages of 1000
+- **THEN** the result asks to narrow the filters and does not offer a price bound as a way to narrow them
 
 ### Requirement: Numbers and booleans may be sent as text
 `search_models` SHALL read every numeric argument as a number or as the text of one, and every boolean argument (`paid_only`, `zero_data_retention`) as a boolean or as the text `true` or `false` in any letter case. It SHALL apply the range of the argument to the value it read, and SHALL send the API the number or boolean, never the text. Text counts as a number when, after trimming spaces, it is a decimal with an optional sign, an optional point and an optional exponent, and the value is finite.
@@ -348,7 +356,7 @@ The schema of `search_models` SHALL advise `paid_only` only when the user asks f
 - **THEN** the descriptions of `paid_only` and `zero_data_retention` say that the text `"true"` or `"false"` is read in any letter case
 
 ### Requirement: Category requests
-A `search_models` call with `category` SHALL send no `offset`, `limit` or `supported_parameters` to the API, as an exception to the arguments the tool passes on. It SHALL send every other filter, and an API sort, unchanged. A call without `category` SHALL send what it sent before.
+A `search_models` call with `category` SHALL send no `offset`, `limit`, `supported_parameters` or price bound to the API, as an exception to the arguments the tool passes on. It SHALL send every other filter, and an API sort, unchanged. A call without `category` SHALL send `supported_parameters` when given.
 
 #### Scenario: What the API receives
 - **WHEN** the model searches with `category: "programming"`, `supported_parameters: ["tools"]`, `sort: "newest"`, `limit: 5` and `offset: 5`
@@ -359,7 +367,7 @@ A `search_models` call with `category` SHALL send no `offset`, `limit` or `suppo
 - **THEN** the request carries `limit=5`, `offset=0` and `supported_parameters=tools`
 
 ### Requirement: Category results are filtered and paged by the tool
-With `category`, the tool SHALL keep the models that list every one of `supported_parameters`, then apply `offset` and `limit` to them in the order of the sort. `total` SHALL count the models kept, and `next_offset` SHALL be `null` on the last page.
+With `category`, the tool SHALL keep the models that list every one of `supported_parameters` and meet the price bounds, then apply `offset` and `limit` to them in the order of the sort. `total` SHALL count the models kept, and `next_offset` SHALL be `null` on the last page.
 
 #### Scenario: Required parameters
 - **WHEN** the API returns `a/x` with `tools` and `seed`, `b/y` with `seed`, and `c/z` with `tools`, and the call requires `tools`
@@ -419,3 +427,64 @@ The descriptions offered to the model SHALL say how to read every Artificial Ana
 #### Scenario: Sort description
 - **WHEN** the description of `sort` is read
 - **THEN** it says which index each index sort ranks by, and that no index measures coding alone
+
+### Requirement: Search prices are listing prices
+Every `prompt_price` and `completion_price` of a `search_models` result SHALL be the model's listing price: the one in `GET /api/v1/models` asked with `output_modalities=all` and no filter. A model that list lacks SHALL carry `null` for both. A price from a filtered list SHALL NOT reach the result.
+
+#### Scenario: A filter that shifts the price
+- **WHEN** the list filtered by `supported_parameters=tools` prices `a/x` at 0.5 and 2.5, and the unfiltered list prices it at 1 and 5
+- **THEN** the result holds `a/x` with `prompt_price` 1 and `completion_price` 5
+
+#### Scenario: Every route
+- **WHEN** a search uses an API sort, a price sort, a price bound or a `category`
+- **THEN** each entry holds the listing price
+
+#### Scenario: Which models
+- **WHEN** a search filters by `supported_parameters`
+- **THEN** the models are those of the filtered list
+
+#### Scenario: A model the unfiltered list lacks
+- **WHEN** a filtered list holds `c/z` and the unfiltered list does not
+- **THEN** `c/z` carries `null` prices
+
+### Requirement: The unfiltered list is read once
+A run SHALL read the unfiltered list at most once, through as many pages as it takes. A failed read SHALL return the error as the result of the call, SHALL NOT be kept, and no result SHALL fall back to the prices of a filtered list.
+
+#### Scenario: Two searches
+- **WHEN** a run makes two searches with different filters
+- **THEN** the API receives one request for the unfiltered list
+
+#### Scenario: Failure
+- **WHEN** the request for the unfiltered list fails after its retries
+- **THEN** the call returns the error as a tool result, and the next search requests the list again
+
+### Requirement: Price rules use the listing price
+Price sorts, `paid_only` and the four price bounds SHALL judge each model by its listing price. A bound SHALL include its value. A model with a `null` price SHALL fail every bound on that price. The bounds SHALL apply before the sort, the page and `total`.
+
+#### Scenario: Bounds
+- **WHEN** the listing input price of a model is the value of the row and the call sends `max_prompt_price: 1`
+- **THEN** the model is kept or dropped as the table says
+
+| Listing input price | Kept |
+| --- | --- |
+| 0, 0.5, 1 | yes |
+| 1.01, `null` | no |
+
+#### Scenario: A bound a filtered price would pass
+- **WHEN** the call has `supported_parameters: ["tools"]` and `max_prompt_price: 0.75`, and `a/x` costs 0.5 filtered and 1 unfiltered
+- **THEN** `a/x` is not in the result
+
+#### Scenario: Ranking
+- **WHEN** the sort is `input-price-low-to-high`, `a/x` costs 0.5 filtered and 1 unfiltered, and `b/y` costs 0.8 in both
+- **THEN** `b/y` comes first
+
+#### Scenario: Bounds with an API sort
+- **WHEN** the call has `sort: "newest"`, `max_prompt_price: 1`, `limit: 2` and `offset: 2`
+- **THEN** the page, `total` and `next_offset` count the models within the bound, in the order of the API
+
+### Requirement: Search prices describe themselves
+The description of `search_models` SHALL say that `prompt_price` and `completion_price` are the listing price: what OpenRouter lists for the model with no filter, whatever the filters of the search. It SHALL say that the price names no endpoint, that endpoints of the model may cost more or less, and that price sorts and bounds use it.
+
+#### Scenario: Description
+- **WHEN** the description of `search_models` is read
+- **THEN** it says all of the above
