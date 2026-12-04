@@ -6,6 +6,7 @@ import { currentBenchmarks } from '../src/tools/benchmarks.js';
 import { createCatalogCache } from '../src/tools/catalogCache.js';
 import { callTool, functionTools, TOOLS } from '../src/tools/registry.js';
 import { recordedModel, recordedModelsList } from './fixtures.js';
+import { serveUnfiltered } from './unfilteredList.js';
 
 vi.mock('node:timers/promises', () => ({ setTimeout: async () => undefined }));
 
@@ -55,6 +56,7 @@ const scored = (scores: Record<string, number | null>) => {
 
 const search = async (args: object, models: object[]) => {
   const seen: Record<string, string>[] = [];
+  serveUnfiltered(models);
   nock(HOST)
     .get('/api/v1/models')
     .query((query) => {

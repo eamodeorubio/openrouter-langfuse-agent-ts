@@ -1,17 +1,32 @@
 import nock from 'nock';
-import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
+import {
+  afterEach,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi,
+} from 'vitest';
 import { createClient } from '../src/client.js';
 import { getModel } from '../src/tools/getModel.js';
-import { recordedModel } from './fixtures.js';
+import { recordedEndpoints, recordedModel } from './fixtures.js';
 
 vi.mock('node:timers/promises', () => ({ setTimeout: async () => undefined }));
 
 const HOST = 'https://openrouter.ai';
 const client = createClient('sk-test-key');
+const parsed = (args: { slug: string }) => getModel.parameters.parse(args);
 const run = (args: { slug: string }) =>
-  getModel.run(args, { client, timeoutMs: 60_000 });
+  getModel.run(parsed(args), { client, timeoutMs: 60_000 });
 
 beforeAll(() => nock.disableNetConnect());
+beforeEach(() => {
+  nock(HOST)
+    .persist()
+    .get(/\/endpoints$/)
+    .reply(200, recordedEndpoints);
+});
 afterEach(() => nock.cleanAll());
 
 describe('get_model arguments', () => {
@@ -55,6 +70,51 @@ describe('get_model', () => {
     expect(scope.isDone()).toBe(true);
   });
 
+  it('asks for the endpoints of a variant under the same author and slug', async () => {
+    nock.cleanAll();
+    const scope = nock(HOST)
+      .get('/api/v1/model/openai/gpt-5%3Afree')
+      .reply(200, recordedModel)
+      .get('/api/v1/models/openai/gpt-5%3Afree/endpoints')
+      .reply(200, recordedEndpoints);
+    await run({ slug: 'openai/gpt-5:free' });
+    expect(scope.isDone()).toBe(true);
+  });
+
+  it('asks for the endpoints without waiting for the model', async () => {
+    let asked = () => {};
+    const endpointsAsked = new Promise<void>((resolve) => {
+      asked = resolve;
+    });
+    const waiting = {
+      models: {
+        // Answers only once the endpoints are asked for: reads made one after the other would never end.
+        get: async () => {
+          await endpointsAsked;
+          return {
+            data: {
+              created: 0,
+              topProvider: {},
+              architecture: {},
+              pricing: {},
+            },
+          };
+        },
+      },
+      endpoints: {
+        list: async () => {
+          asked();
+          return { data: { endpoints: [] } };
+        },
+      },
+    } as never;
+    const result = await getModel.run(parsed({ slug: 'a/b' }), {
+      client: waiting,
+      timeoutMs: 60_000,
+    });
+    expect(result.ok).toBe(true);
+  });
+
   it('sends the key as a bearer token', async () => {
     const scope = nock(HOST, {
       reqheaders: { authorization: 'Bearer sk-test-key' },
@@ -92,6 +152,8 @@ describe('get_model', () => {
         'pricing',
         'reasoning',
         'benchmarks',
+        'endpoints',
+        'endpoint_count',
       ].sort(),
     );
     expect(value).toMatchObject({
@@ -307,18 +369,36 @@ describe('get_model', () => {
     expect(value).not.toHaveProperty('benchmarks');
   });
 
-  it('lets an unexpected failure through, because it is a bug and not a result', async () => {
-    const broken = {
-      models: {
-        get: async () => {
+  it.each(['model', 'endpoints'])(
+    'lets an unexpected failure of the %s read through, because it is a bug and not a result',
+    async (failing) => {
+      const read = (name: string) => async () => {
+        if (name === failing) {
           throw new RangeError('bug');
-        },
-      },
-    } as never;
-    await expect(
-      getModel.run({ slug: 'a/b' }, { client: broken, timeoutMs: 60_000 }),
-    ).rejects.toThrow(new RangeError('bug'));
-  });
+        }
+        // Enough of a reply for either read to shape it.
+        return {
+          data: {
+            endpoints: [],
+            created: 0,
+            topProvider: {},
+            architecture: {},
+            pricing: {},
+          },
+        };
+      };
+      const broken = {
+        models: { get: read('model') },
+        endpoints: { list: read('endpoints') },
+      } as never;
+      await expect(
+        getModel.run(parsed({ slug: 'a/b' }), {
+          client: broken,
+          timeoutMs: 60_000,
+        }),
+      ).rejects.toThrow(new RangeError('bug'));
+    },
+  );
 
   it('reports an unknown model to the model, not as a crash', async () => {
     nock(HOST)

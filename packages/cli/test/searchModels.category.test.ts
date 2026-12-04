@@ -6,6 +6,7 @@ import { createCatalogCache } from '../src/tools/catalogCache.js';
 import { callTool, functionTools, TOOLS } from '../src/tools/registry.js';
 import type { ToolContext } from '../src/tools/types.js';
 import { recordedModelsList } from './fixtures.js';
+import { serveUnfiltered } from './unfilteredList.js';
 
 vi.mock('node:timers/promises', () => ({ setTimeout: async () => undefined }));
 
@@ -27,8 +28,9 @@ const list = (models: object[], next: string | null = null) => ({
 
 const FIVE = ['a/1', 'a/2', 'a/3', 'a/4', 'a/5'].map((id) => model(id));
 
-/** Answers the list endpoint with the body, and records the queries it saw. */
-const serve = (body: object, times = 1) => {
+/** Answers the list endpoint with the body, and records the queries it saw. The unfiltered list holds the same models, and its reads are not recorded. */
+const serve = (body: { data: object[] }, times = 1) => {
+  serveUnfiltered(body.data);
   const seen: Record<string, string>[] = [];
   nock('https://openrouter.ai')
     .get('/api/v1/models')
@@ -87,9 +89,9 @@ describe('search_models with a category', () => {
 
   it('sends every other filter as before', async () => {
     const seen = serve(list([]));
-    await pageOf({ query: 'x', min_context_length: 5, max_prompt_price: 2 });
+    await pageOf({ query: 'x', min_context_length: 5, max_age_days: 2 });
     expect(seen).toEqual([
-      { category: 'programming', q: 'x', context: '5', max_price: '2' },
+      { category: 'programming', q: 'x', context: '5', max_age_days: '2' },
     ]);
   });
 
@@ -153,6 +155,7 @@ describe('search_models with a category', () => {
   );
 
   it('gives the failure of the API as the result', async () => {
+    serveUnfiltered(FIVE);
     nock('https://openrouter.ai')
       .get('/api/v1/models')
       .query(true)

@@ -11,13 +11,14 @@ import {
   vi,
 } from 'vitest';
 import { run } from '../src/cli.js';
-import { type FakeApi, startFakeApi } from './fakeApi.js';
+import { type FakeApi, type Sent, startFakeApi } from './fakeApi.js';
 import {
   contentChunk,
   recordedModelsList,
   sseBody,
   toolRound,
   usageChunk,
+  wholeCatalog,
 } from './fixtures.js';
 
 vi.mock('node:timers/promises', () => ({ setTimeout: async () => undefined }));
@@ -49,6 +50,9 @@ const cli = async (argv: string[]) => {
   return { code, ...out };
 };
 
+const isFilteredRead = (sent: Sent) =>
+  sent.method === 'GET' && sent.query.get('output_modalities') !== 'all';
+
 const SEARCH = {
   sort: 'newest',
   supported_parameters: ['tools'],
@@ -74,6 +78,7 @@ describe('a question that needs a search', () => {
       ]),
     );
     api.replyGet('/models', 200, recordedModelsList);
+    api.replyUnfiltered(200, wholeCatalog(recordedModelsList.data));
     api.reply(
       200,
       sseBody(contentChunk('The cheapest is free.'), usageChunk()),
@@ -85,7 +90,7 @@ describe('a question that needs a search', () => {
     const result = await ask();
     expect(result.code).toBe(0);
     expect(result.stdout).toBe('The cheapest is free.\n');
-    const [get] = api.sent.filter((sent) => sent.method === 'GET');
+    const [get] = api.sent.filter(isFilteredRead);
     expect(get?.path).toBe('/api/v1/models');
     expect(Object.fromEntries(get?.query ?? [])).toMatchObject({
       sort: 'newest',
@@ -130,6 +135,43 @@ describe('a question that needs a search', () => {
   });
 });
 
+describe('a question whose search filters by a parameter', () => {
+  const listing = (prompt: string, completion: string) => ({
+    data: [
+      {
+        ...(recordedModelsList.data[0] as Record<string, unknown>),
+        id: 'a/x',
+        pricing: { prompt, completion },
+      },
+    ],
+    total_count: 1,
+    links: { next: null },
+  });
+
+  it('reads the price OpenRouter lists with no filter, not the one of the filtered list', async () => {
+    api.reply(
+      200,
+      toolRound([
+        { id: 'c1', name: 'search_models', arguments: JSON.stringify(SEARCH) },
+      ]),
+    );
+    api.replyGet('/models', 200, listing('0.0000005', '0.0000025'));
+    api.replyUnfiltered(200, listing('0.000001', '0.000005'));
+    api.reply(200, sseBody(contentChunk('a/x'), usageChunk()));
+
+    const result = await cli(['-q', 'The price of the newest tool model?']);
+
+    expect(result.code).toBe(0);
+    const [, second] = api.sent.filter((sent) => sent.method === 'POST');
+    const message = second?.body.messages?.find((m) => m.role === 'tool');
+    expect(JSON.parse(String(message?.content)).models[0]).toMatchObject({
+      id: 'a/x',
+      prompt_price: 1,
+      completion_price: 5,
+    });
+  });
+});
+
 describe('a question about the cheapest input price', () => {
   const perToken = (perMillion: number) => (perMillion / 1e6).toFixed(12);
   const priced = (id: string, input: number, output: number) => ({
@@ -168,13 +210,14 @@ describe('a question about the cheapest input price', () => {
       ]),
     );
     api.replyGet('/models', 200, catalog);
+    api.replyUnfiltered(200, catalog);
     api.reply(200, sseBody(contentChunk('z-ai/glm-5.2'), usageChunk()));
     const result = await cli([
       '-q',
       'Which paid model has the lowest input price?',
     ]);
     expect(result.code).toBe(0);
-    const [get] = api.sent.filter((sent) => sent.method === 'GET');
+    const [get] = api.sent.filter(isFilteredRead);
     expect(Object.fromEntries(get?.query ?? [])).toMatchObject({
       supported_parameters: 'tools',
       context: '200000',
@@ -209,10 +252,12 @@ describe('a question about the cheapest input price', () => {
       ]),
     );
     api.replyGet('/models', 200, catalog);
+    api.replyUnfiltered(200, catalog);
     api.reply(200, sseBody(contentChunk('done'), usageChunk()));
     const result = await cli(['-q', 'Cheapest by input and by output?']);
     expect(result.code).toBe(0);
-    expect(api.sent.filter((sent) => sent.method === 'GET')).toHaveLength(1);
+    expect(api.sent.filter(isFilteredRead)).toHaveLength(1);
+    expect(api.sent.filter((sent) => sent.method === 'GET')).toHaveLength(2);
   });
 });
 
@@ -242,12 +287,13 @@ describe('a question about the strongest model for a field of work', () => {
       },
     };
     api.replyGet('/models', 200, { ...recordedModelsList, data: [legal] });
+    api.replyUnfiltered(200, wholeCatalog([legal]));
     api.reply(200, sseBody(contentChunk('It is.'), usageChunk()));
 
     const result = await cli(['-q', 'The best model for legal work?']);
 
     expect(result.code).toBe(0);
-    const [get] = api.sent.filter((sent) => sent.method === 'GET');
+    const [get] = api.sent.filter(isFilteredRead);
     expect(get?.query.get('sort')).toBe('legal-high-to-low');
     const [, second] = api.sent.filter((sent) => sent.method === 'POST');
     const message = second?.body.messages?.find((m) => m.role === 'tool');

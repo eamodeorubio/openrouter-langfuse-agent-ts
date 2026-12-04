@@ -1,22 +1,25 @@
 import { z } from 'zod';
 import { INDEX_SORTS, INDEX_SORTS_LEGEND, rankedScore } from './benchmarks.js';
 import { callCatalog } from './catalog.js';
-import type { CatalogModel } from './catalogCache.js';
+import { allMatches, type CatalogQuery, categoryList } from './catalogFetch.js';
 import {
-  allMatches,
-  type CatalogFilters,
-  categoryList,
-} from './catalogFetch.js';
-import { FLAG_NOTE, flag, NUMERIC_NOTE, numeric } from './lenientArgs.js';
+  FLAG_NOTE,
+  flag,
+  inputPerOutput,
+  NUMERIC_NOTE,
+  numeric,
+  optional,
+  words,
+} from './lenientArgs.js';
+import { atListingPrices, type Listed } from './listingPrices.js';
+import { hasPriceBound, withinBounds } from './priceBounds.js';
 import {
   DEFAULT_MIX,
   isPaid,
   isPriceSort,
   PRICE_SORTS,
-  type PriceSort,
   rankByPrice,
 } from './priceSort.js';
-import { perMillionTokens } from './prices.js';
 import { isoDate } from './shape.js';
 import { requestOptions, type Tool, type ToolContext } from './types.js';
 
@@ -70,19 +73,6 @@ const price = numeric(
 );
 const score = numeric('a score, 0 or more', (n) => n >= 0);
 
-const words = z.array(z.string().min(1)).min(1);
-
-/**
- * An argument the model may leave out. Some providers make a model fill every
- * optional argument with null, and reject a call whose null does not fit the
- * schema, so null is allowed and read as absent.
- */
-const optional = <T extends z.ZodType>(schema: T, description: string) =>
-  schema
-    .nullish()
-    .transform((value) => value ?? undefined)
-    .describe(description);
-
 /** Like `optional`, with the value used when the argument is absent. */
 const optionalWith = <T extends z.ZodType>(
   schema: T,
@@ -130,10 +120,7 @@ const parameters = z
       SORT_DESCRIPTION,
     ),
     input_per_output: optional(
-      numeric(
-        'above 0, the input tokens for each output token, such as 3',
-        (n) => n > 0,
-      ),
+      inputPerOutput,
       `Input tokens for each output token, above 0, default ${DEFAULT_MIX}. Only for ${BLENDED_SORTS.join(' and ')}; with any other sort the call fails. Use the ratio the user states. ${NUMERIC_NOTE}`,
     ),
     paid_only: optional(
@@ -158,19 +145,19 @@ const parameters = z
     ),
     min_prompt_price: optional(
       price,
-      `Keep models whose input price is at least this many USD per million tokens, the input price, bound included. A free model has price 0, so a minimum of 0 keeps it. Applies before any sort. ${NUMERIC_NOTE}`,
+      `Keep models whose input price is at least this many USD per million tokens, the input price, bound included. A free model has price 0, so a minimum of 0 keeps it. A model with no price fails it. Applies before any sort. ${NUMERIC_NOTE}`,
     ),
     max_prompt_price: optional(
       price,
-      `Keep models whose input price is at most this many USD per million tokens, the input price, bound included. A free model has price 0, so it passes any maximum. Applies before any sort. ${NUMERIC_NOTE}`,
+      `Keep models whose input price is at most this many USD per million tokens, the input price, bound included. A free model has price 0, so it passes any maximum. A model with no price fails it. Applies before any sort. ${NUMERIC_NOTE}`,
     ),
     min_completion_price: optional(
       price,
-      `Keep models whose output price is at least this many USD per million tokens, the output price, bound included. A free model has price 0, so a minimum of 0 keeps it. Applies before any sort. ${NUMERIC_NOTE}`,
+      `Keep models whose output price is at least this many USD per million tokens, the output price, bound included. A free model has price 0, so a minimum of 0 keeps it. A model with no price fails it. Applies before any sort. ${NUMERIC_NOTE}`,
     ),
     max_completion_price: optional(
       price,
-      `Keep models whose output price is at most this many USD per million tokens, the output price, bound included. A free model has price 0, so it passes any maximum. Applies before any sort. ${NUMERIC_NOTE}`,
+      `Keep models whose output price is at most this many USD per million tokens, the output price, bound included. A free model has price 0, so it passes any maximum. A model with no price fails it. Applies before any sort. ${NUMERIC_NOTE}`,
     ),
     architecture: optional(
       z.string().min(1),
@@ -228,18 +215,14 @@ type Args = z.infer<typeof parameters>;
 const joined = (values: string[] | undefined): string | undefined =>
   values?.join(',');
 
-/** The filters the API applies, under its own names. Lists become comma-separated text. */
-const toFilters = (args: Args): CatalogFilters => ({
+/** The filters the API applies, under its own names. Lists become comma-separated text. The price bounds stay here: beside some filters the API judges them against a price other than the listing price. */
+const toFilters = (args: Args): CatalogQuery => ({
   q: args.query,
   category: args.category,
   inputModalities: joined(args.input_modalities),
   outputModalities: joined(args.output_modalities),
   supportedParameters: joined(args.supported_parameters),
   context: args.min_context_length,
-  minPrice: args.min_prompt_price,
-  maxPrice: args.max_prompt_price,
-  minOutputPrice: args.min_completion_price,
-  maxOutputPrice: args.max_completion_price,
   arch: args.architecture,
   modelAuthors: joined(args.authors),
   providers: joined(args.providers),
@@ -261,7 +244,7 @@ export const nextOffset = (
 ): number | null => (hasNext && count > 0 ? offset + count : null);
 
 interface Page {
-  models: CatalogModel[];
+  models: Listed[];
   total: number;
   hasNext: boolean;
 }
@@ -274,13 +257,13 @@ const shapePage = (
   total,
   offset,
   next_offset: nextOffset(offset, models.length, hasNext),
-  models: models.map((model) => ({
+  models: models.map(({ model, input, output }) => ({
     id: model.id,
     name: model.name,
     context_length: model.contextLength,
     max_completion_tokens: model.topProvider.maxCompletionTokens ?? null,
-    prompt_price: perMillionTokens(model.pricing.prompt),
-    completion_price: perMillionTokens(model.pricing.completion),
+    prompt_price: input,
+    completion_price: output,
     input_modalities: model.architecture.inputModalities,
     output_modalities: model.architecture.outputModalities,
     supports_reasoning: model.reasoning !== undefined,
@@ -292,72 +275,63 @@ const shapePage = (
 });
 
 /** The page the arguments ask for, cut here from every match. */
-const localPage = (args: Args, matches: CatalogModel[]) => {
+const localPage = (args: Args, matches: Listed[]) => {
   const models = matches.slice(args.offset, args.offset + args.limit);
-  return {
-    ok: true as const,
-    value: shapePage(args, {
-      models,
-      total: matches.length,
-      hasNext: args.offset + models.length < matches.length,
-    }),
-  };
+  return shapePage(args, {
+    models,
+    total: matches.length,
+    hasNext: args.offset + models.length < matches.length,
+  });
 };
 
 /** One page of a category in an order of the API, which sorts the whole list it gives. */
-const categorySearch = async (
+const categorySearch = (
   args: Args,
   sort: ApiSort | undefined,
   context: ToolContext,
-) => {
-  const fetched = await categoryList(context, { ...toFilters(args), sort });
-  return fetched.ok ? localPage(args, fetched.value) : fetched;
-};
+) =>
+  atListingPrices(
+    context,
+    categoryList(context, { ...toFilters(args), sort }),
+    (models, priced) => localPage(args, priced(models)),
+  );
 
-/** One page of every match, ordered by price here, since the API has no order by one price. */
-const priceSorted = async (
-  args: Args,
-  sort: PriceSort,
-  context: ToolContext,
-) => {
-  const fetched = await allMatches(context, toFilters(args));
-  if (!fetched.ok) {
-    return fetched;
+/** The models a call keeps: within its bounds and, for a price sort, ranked, without the free ones for `paid_only`. */
+const selected = (args: Args, listed: Listed[]): Listed[] => {
+  const bounded = listed.filter((entry) => withinBounds(entry, args));
+  if (!isPriceSort(args.sort)) {
+    return bounded;
   }
-  const priced = fetched.models.map((model) => ({
-    id: model.id,
-    input: perMillionTokens(model.pricing.prompt),
-    output: perMillionTokens(model.pricing.completion),
-    model,
-  }));
-  const ranked = rankByPrice(
-    args.paid_only === true ? priced.filter(isPaid) : priced,
-    sort,
+  return rankByPrice(
+    args.paid_only === true ? bounded.filter(isPaid) : bounded,
+    args.sort,
     args.input_per_output ?? DEFAULT_MIX,
   );
-  return localPage(
-    args,
-    ranked.map((entry) => entry.model),
-  );
 };
 
-export const searchModels: Tool<typeof parameters> = {
-  name: 'search_models',
-  description:
-    'Search the OpenRouter catalog with filters and a sort order. Returns one page of compact entries: id, context length, prices in USD per million tokens, modalities, reasoning support and the intelligence index, with the score of an index sort beside it. Price sorts and paid_only are applied by this tool over every match, so the first row of a price sort is the cheapest by that price. Use get_model for the details of one entry.',
-  parameters,
-  run(args, context) {
-    const { client } = context;
-    const { sort } = args;
-    if (isPriceSort(sort)) {
-      return priceSorted(args, sort, context);
-    }
-    if (args.category !== undefined) {
-      return categorySearch(args, sort, context);
-    }
-    return callCatalog(
+/**
+ * One page of every match, bounded and paged here, and ordered here for a price
+ * sort: the API has no order by one price, and its bounds do not always judge
+ * the listing price.
+ */
+const everyMatch = (
+  args: Args,
+  sort: ApiSort | undefined,
+  context: ToolContext,
+) =>
+  atListingPrices(
+    context,
+    allMatches(context, { ...toFilters(args), sort }),
+    (models, priced) => localPage(args, selected(args, priced(models))),
+  );
+
+/** One page as the API cuts and orders it. */
+const apiPage = (args: Args, sort: ApiSort | undefined, context: ToolContext) =>
+  atListingPrices(
+    context,
+    callCatalog(
       () =>
-        client.models.list(
+        context.client.models.list(
           {
             ...toFilters(args),
             sort,
@@ -366,12 +340,29 @@ export const searchModels: Tool<typeof parameters> = {
           },
           requestOptions(context),
         ),
-      ({ result }) =>
-        shapePage(args, {
-          models: result.data,
-          total: result.totalCount,
-          hasNext: result.links.next !== null,
-        }),
-    );
+      ({ result }) => result,
+    ),
+    ({ data, totalCount, links }, priced) =>
+      shapePage(args, {
+        models: priced(data),
+        total: totalCount,
+        hasNext: links.next !== null,
+      }),
+  );
+
+export const searchModels: Tool<typeof parameters> = {
+  name: 'search_models',
+  description:
+    'Search the OpenRouter catalog with filters and a sort order. Returns one page of compact entries: id, context length, prices in USD per million tokens, modalities, reasoning support and the intelligence index, with the score of an index sort beside it. Price sorts, price bounds and paid_only are applied by this tool over every match, so the first row of a price sort is the cheapest by that price. prompt_price and completion_price are the listing price: what OpenRouter lists for the model with no filter, whatever the filters of the search. It names no endpoint, endpoints of the model may cost more or less, and price sorts and bounds use it. Use get_model for the details of one entry: it lists prices by endpoint.',
+  parameters,
+  run(args, context) {
+    const sort = isPriceSort(args.sort) ? undefined : args.sort;
+    if (isPriceSort(args.sort) || hasPriceBound(args)) {
+      return everyMatch(args, sort, context);
+    }
+    if (args.category !== undefined) {
+      return categorySearch(args, sort, context);
+    }
+    return apiPage(args, sort, context);
   },
 };

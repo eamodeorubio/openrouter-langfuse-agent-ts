@@ -1,9 +1,10 @@
 import { z } from 'zod';
 
 /**
- * Argument types for a model that fills in a tool call loosely: a number or a
- * boolean sent as text. Each is read at the boundary, and a value that cannot
- * be read gets an error that says what was sent and what to send.
+ * Argument types the tools share, for a model that fills in a tool call
+ * loosely: a number or a boolean sent as text, or null for an argument it
+ * leaves out. Each is read at the boundary, and a value that cannot be read
+ * gets an error that says what was sent and what to send.
  */
 
 const shown = (value: unknown): string =>
@@ -79,6 +80,26 @@ export const numeric = (what: string, accepts: (value: number) => boolean) => {
       return z.NEVER;
     });
 };
+
+/** The mix a blended price weighs by. */
+export const inputPerOutput = numeric(
+  'above 0, the input tokens for each output token, such as 3',
+  (n) => n > 0,
+);
+
+/** A list of names, with at least one. */
+export const words = z.array(z.string().min(1)).min(1);
+
+/**
+ * An argument the model may leave out. Some providers make a model fill every
+ * optional argument with null, and reject a call whose null does not fit the
+ * schema, so null is allowed and read as absent.
+ */
+export const optional = <T extends z.ZodType>(schema: T, description: string) =>
+  schema
+    .nullish()
+    .transform((value) => value ?? undefined)
+    .describe(description);
 
 export const NUMERIC_NOTE =
   'A number; numeric text such as "3" is read as one.';

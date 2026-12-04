@@ -16,7 +16,7 @@ export type PriceSort = (typeof PRICE_SORTS)[number];
 export const isPriceSort = (sort: string | undefined): sort is PriceSort =>
   (PRICE_SORTS as readonly (string | undefined)[]).includes(sort);
 
-/** What an order needs of a model: its slug and its prices in USD per million tokens, null when the API gives none. */
+/** What an order needs of a model, or of one of its endpoints: its slug and its prices in USD per million tokens, null when the API gives none. */
 export interface Priced {
   id: string;
   input: number | null;
@@ -79,6 +79,6 @@ export const rankByPrice = <T extends Priced>(
   return keyed.map(({ entry }) => entry);
 };
 
-/** Slugs are unique in the catalog, so two models never share an id. */
-// Stryker disable next-line EqualityOperator: equivalent because ids are unique, so `<` and `<=` differ only for a model compared with itself.
+/** A slug names one model in the catalog, and one endpoint among those of a model, so two entries never share an id. */
+// Stryker disable next-line EqualityOperator: equivalent because ids are unique, so `<` and `<=` differ only for an entry compared with itself.
 const byId = (a: Priced, b: Priced): number => (a.id < b.id ? -1 : 1);

@@ -8,6 +8,22 @@ export interface ModelRecord {
   completionPrice?: number | null;
 }
 
+/** An input and an output price, in USD per million tokens, from one place of a tool output. */
+export interface PricePair {
+  promptPrice: number;
+  completionPrice: number;
+}
+
+/**
+ * What a run may say about one model: its record, and what else the tools
+ * returned for it. The pairs hold the record's own, when it has both prices.
+ */
+export interface ModelFigures {
+  record: ModelRecord;
+  pairs: PricePair[];
+  contexts: number[];
+}
+
 type Json = Record<string, unknown>;
 
 const price = (value: unknown): number | null | undefined =>
@@ -71,6 +87,37 @@ export const modelIds = (calls: readonly ToolCall[]): string[] =>
     );
   });
 
+/** A place that holds a model: its search entry, or its lookup with the endpoints listed. */
+interface Place {
+  record: ModelRecord;
+  endpoints: ModelRecord[];
+}
+
+/** The `endpoints` of a `get_model` result, or none: a saved run, a failed read and a search entry hold none. */
+export const endpointRecords = (result: Json): ModelRecord[] =>
+  // Stryker disable next-line ArrayDeclaration: equivalent because a string in the list is never an object
+  (Array.isArray(result.endpoints) ? result.endpoints : [])
+    .filter(isObject)
+    .map(fromSearchEntry);
+
+/** Every place of the successful calls that holds the model, in call order. */
+const placesOf = (calls: readonly ToolCall[], slug: string): Place[] =>
+  calls.flatMap((call) => {
+    const result = call.failed ? undefined : parseJson(call.output);
+    if (!isObject(result)) return [];
+    if (sameSlug(result.id, slug)) {
+      return [
+        { record: fromGetModel(result), endpoints: endpointRecords(result) },
+      ];
+    }
+    const entry = searchEntries(result).find(
+      (candidate) => isObject(candidate) && sameSlug(candidate.id, slug),
+    );
+    return isObject(entry)
+      ? [{ record: fromSearchEntry(entry), endpoints: [] }]
+      : [];
+  });
+
 /**
  * What the first successful call that holds the model says about it. The
  * tools are trusted: the figures a run must report are the ones they returned.
@@ -78,16 +125,39 @@ export const modelIds = (calls: readonly ToolCall[]): string[] =>
 export const modelRecord = (
   calls: readonly ToolCall[],
   slug: string,
-): ModelRecord | undefined => {
-  for (const call of calls) {
-    if (call.failed) continue;
-    const result = parseJson(call.output);
-    if (!isObject(result)) continue;
-    if (sameSlug(result.id, slug)) return fromGetModel(result);
-    const entry = searchEntries(result).find(
-      (candidate) => isObject(candidate) && sameSlug(candidate.id, slug),
-    );
-    if (isObject(entry)) return fromSearchEntry(entry);
-  }
-  return undefined;
+): ModelRecord | undefined => placesOf(calls, slug)[0]?.record;
+
+export const pairOf = ({
+  promptPrice,
+  completionPrice,
+}: ModelRecord): PricePair[] =>
+  typeof promptPrice === 'number' && typeof completionPrice === 'number'
+    ? [{ promptPrice, completionPrice }]
+    : [];
+
+/**
+ * The record of a model, with every price pair and context window a run may
+ * state for it. Once a lookup lists endpoints, each place and each endpoint
+ * counts. A run without endpoints is judged by its record alone.
+ */
+export const modelFigures = (
+  calls: readonly ToolCall[],
+  slug: string,
+): ModelFigures | undefined => {
+  const places = placesOf(calls, slug);
+  const [first] = places;
+  if (!first) return undefined;
+  const endpoints = places.flatMap((place) => place.endpoints);
+  const records =
+    endpoints.length === 0
+      ? [first.record]
+      : [...places.map((place) => place.record), ...endpoints];
+  return {
+    record: first.record,
+    pairs: records.flatMap(pairOf),
+    contexts: records.flatMap(({ contextLength }) =>
+      // Stryker disable next-line ConditionalExpression,ArrayDeclaration: equivalent because no figure of an answer matches an absent context window
+      contextLength === undefined ? [] : [contextLength],
+    ),
+  };
 };

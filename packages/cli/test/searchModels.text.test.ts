@@ -7,6 +7,7 @@ import { createCatalogCache } from '../src/tools/catalogCache.js';
 import { callTool, functionTools, TOOLS } from '../src/tools/registry.js';
 import { searchModels } from '../src/tools/searchModels.js';
 import { recordedModelsList } from './fixtures.js';
+import { serveUnfiltered } from './unfilteredList.js';
 
 vi.mock('node:timers/promises', () => ({ setTimeout: async () => undefined }));
 
@@ -245,6 +246,7 @@ describe('search_models numbers sent as text', () => {
 
   it('sends the numbers, not the text, and no zdr for "false", in one call', async () => {
     let seen: Record<string, string> = {};
+    serveUnfiltered(recordedModelsList.data);
     nock(HOST)
       .get('/api/v1/models')
       .query((query) => {
@@ -403,6 +405,7 @@ describe('search_models booleans sent as text in any letter case', () => {
     links: { next: null },
   };
   const search = async (paidOnly: unknown) => {
+    serveUnfiltered(listing.data);
     nock(HOST).get('/api/v1/models').query(true).reply(200, listing);
     const result = await callTool(
       TOOLS,

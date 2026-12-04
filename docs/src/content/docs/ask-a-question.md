@@ -35,7 +35,7 @@ The tool is built for one job: helping you find the model that does your work at
 - Search the catalog: "Find me the 3 cheapest models that support tool calling and have at least a 200k context window."
 - Describe the job and let it propose: "I summarise 2,000 support tickets a day, about 800 tokens each. Which model is the cheapest one that does it well?"
 
-Behind the scenes the model looks things up, searches and calculates before it answers. [How the model finds answers](../tools/) shows how, and how to watch it.
+Behind the scenes the model looks things up, searches and calculates before it answers. [How the model finds answers](../tools/) shows how, and how to watch it. An answer that states a cost also aims to name the [endpoint](../tools/#looking-up-one-model) that sells the model at that price, and how to request it.
 
 ## What you see
 

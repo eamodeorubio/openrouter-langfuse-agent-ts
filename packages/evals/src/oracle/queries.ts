@@ -212,8 +212,8 @@ const topIndex: Query = (models, params) => {
     .sort();
 };
 
-/** Every model with known prices and the parameters whose cost for a workload in a month is at most the budget. */
-const withinBudget: Query = (models, params) => {
+/** The workload, the budget in USD a month and the required parameters of a `within-budget` query. */
+export const budgetParams = (params: Record<string, unknown>) => {
   const name = 'within-budget';
   known(name, params, ['workload', 'budget', 'supportedParameters']);
   const workload = parseWorkload(params.workload);
@@ -240,6 +240,12 @@ const withinBudget: Query = (models, params) => {
     'supportedParameters',
     params.supportedParameters,
   );
+  return { workload, budget, required };
+};
+
+/** Every model with known prices and the parameters whose cost for a workload in a month is at most the budget. */
+const withinBudget: Query = (models, params) => {
+  const { workload, budget, required } = budgetParams(params);
   return models
     .filter(
       (model) =>

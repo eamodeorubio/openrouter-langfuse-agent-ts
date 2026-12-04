@@ -5,20 +5,21 @@ import { requestOptions, type ToolContext, type ToolResult } from './types.js';
 
 type ListQuery = NonNullable<Parameters<OpenRouter['models']['list']>[0]>;
 
-/** The filters the API applies, under its own names, with no page and no order. */
-export type CatalogFilters = Omit<ListQuery, 'offset' | 'limit' | 'sort'>;
-
-/** Every match of some filters, or the reason there are none to give. */
-export type Matches =
-  | { ok: true; models: CatalogModel[] }
-  | { ok: false; message: string };
+/** The filters and the order the API applies, under its own names, with no page. */
+export type CatalogQuery = Omit<ListQuery, 'offset' | 'limit'>;
 
 /** The most models the API gives in one reply. */
 const FETCH_LIMIT = 1000;
 /** The most replies one read takes: ten times the catalog of today. */
 const MAX_FETCH_PAGES = 5;
 
-const TOO_MANY = `More than ${MAX_FETCH_PAGES * FETCH_LIMIT} models match, too many to sort by price. Narrow the filters (a context length, a modality, a supported parameter, a maximum price) and call again.`;
+/** The most models one read gives. */
+export const MAX_MATCHES = MAX_FETCH_PAGES * FETCH_LIMIT;
+
+const TOO_MANY = `More than ${MAX_MATCHES} models match, too many to compare their prices. Narrow the filters (a context length, a modality, a supported parameter, an author) and call again.`;
+
+/** What a read of too many matches gives. Calls that share a read share this value, and each words it for itself. */
+const OVERFLOW = { ok: false, message: TOO_MANY } as const;
 
 const CONTINUED =
   'The API did not give the whole list of this category, and its next page cannot be requested. Search again without category.';
@@ -72,10 +73,10 @@ export const categoryList = async (
   return read.ok ? { ok: true, value: narrow(read.value) } : read;
 };
 
-/** Every match of the filters, read page by page. Null when they fill more than the most pages one read takes. */
+/** Every match of the query, read page by page. Null when they fill more than the most pages one read takes. */
 const readPages = async (
   context: ToolContext,
-  filters: CatalogFilters,
+  filters: CatalogQuery,
 ): Promise<CatalogModel[] | null> => {
   const models: CatalogModel[] = [];
   for (let page = 0; page < MAX_FETCH_PAGES; page += 1) {
@@ -91,10 +92,10 @@ const readPages = async (
   return null;
 };
 
-/** Every match of filters that have no category. */
+/** Every match of a query that has no category, or `OVERFLOW` when there are too many to read. */
 const pagedList = async (
   context: ToolContext,
-  filters: CatalogFilters,
+  filters: CatalogQuery,
 ): Promise<ToolResult<CatalogModel[]>> => {
   const read = await callCatalog(
     () => readPages(context, filters),
@@ -103,21 +104,20 @@ const pagedList = async (
   if (!read.ok) {
     return read;
   }
-  return read.value === null
-    ? { ok: false, message: TOO_MANY }
-    : { ok: true, value: read.value };
+  return read.value === null ? OVERFLOW : { ok: true, value: read.value };
 };
 
 /**
- * Every match of the filters. The run's cache keeps the list the API gave, so a
- * later call that sends the API the same filters makes no request. Calls that
+ * Every match of the query. The run's cache keeps the list the API gave, so a
+ * later call that sends the API the same query makes no request. Calls that
  * start together share one read, which uses the deadline of the call that
  * started it.
  */
 export const allMatches = async (
   context: ToolContext,
-  filters: CatalogFilters,
-): Promise<Matches> => {
+  filters: CatalogQuery,
+  tooMany: string = TOO_MANY,
+): Promise<ToolResult<CatalogModel[]>> => {
   const cache = context.catalog ?? createCatalogCache();
   const { query, narrow } =
     filters.category === undefined
@@ -128,5 +128,8 @@ export const allMatches = async (
       ? pagedList(context, query)
       : wholeList(context, query),
   );
-  return fetched.ok ? { ok: true, models: narrow(fetched.value) } : fetched;
+  if (fetched === OVERFLOW) {
+    return { ok: false, message: tooMany };
+  }
+  return fetched.ok ? { ok: true, value: narrow(fetched.value) } : fetched;
 };
