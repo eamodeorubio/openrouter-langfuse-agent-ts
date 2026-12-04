@@ -1,4 +1,5 @@
 import { readCase } from './caseSpec.js';
+import { withinByEndpoint } from './endpointBudget.js';
 import { acceptableSlugs } from './oracleSlugs.js';
 import { questionModels } from './questionModels.js';
 import { slugTokens } from './slugs.js';
@@ -16,7 +17,10 @@ export const withinBudget: Check = (output, context) => {
     return pass('The snapshot holds no model within the budget.');
   }
   const named = new Set(slugTokens(run.answer));
-  return fits.some((slug) => named.has(slug))
+  const byEndpoint = withinByEndpoint(run.toolCalls, oracle.params).filter(
+    (slug) => !asked.has(slug),
+  );
+  return [...fits, ...byEndpoint].some((slug) => named.has(slug))
     ? pass('The answer names a model within the budget.')
     : fail(`The answer names no model within the budget: ${listed(fits)}.`);
 };
