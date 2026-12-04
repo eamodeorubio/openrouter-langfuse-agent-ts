@@ -2,7 +2,15 @@ import { z } from 'zod';
 import { INDEX_SORTS, INDEX_SORTS_LEGEND, rankedScore } from './benchmarks.js';
 import { callCatalog } from './catalog.js';
 import { allMatches, type CatalogQuery, categoryList } from './catalogFetch.js';
-import { FLAG_NOTE, flag, NUMERIC_NOTE, numeric } from './lenientArgs.js';
+import {
+  FLAG_NOTE,
+  flag,
+  inputPerOutput,
+  NUMERIC_NOTE,
+  numeric,
+  optional,
+  words,
+} from './lenientArgs.js';
 import { atListingPrices, type Listed } from './listingPrices.js';
 import { hasPriceBound, withinBounds } from './priceBounds.js';
 import {
@@ -65,19 +73,6 @@ const price = numeric(
 );
 const score = numeric('a score, 0 or more', (n) => n >= 0);
 
-const words = z.array(z.string().min(1)).min(1);
-
-/**
- * An argument the model may leave out. Some providers make a model fill every
- * optional argument with null, and reject a call whose null does not fit the
- * schema, so null is allowed and read as absent.
- */
-const optional = <T extends z.ZodType>(schema: T, description: string) =>
-  schema
-    .nullish()
-    .transform((value) => value ?? undefined)
-    .describe(description);
-
 /** Like `optional`, with the value used when the argument is absent. */
 const optionalWith = <T extends z.ZodType>(
   schema: T,
@@ -125,10 +120,7 @@ const parameters = z
       SORT_DESCRIPTION,
     ),
     input_per_output: optional(
-      numeric(
-        'above 0, the input tokens for each output token, such as 3',
-        (n) => n > 0,
-      ),
+      inputPerOutput,
       `Input tokens for each output token, above 0, default ${DEFAULT_MIX}. Only for ${BLENDED_SORTS.join(' and ')}; with any other sort the call fails. Use the ratio the user states. ${NUMERIC_NOTE}`,
     ),
     paid_only: optional(
@@ -361,7 +353,7 @@ const apiPage = (args: Args, sort: ApiSort | undefined, context: ToolContext) =>
 export const searchModels: Tool<typeof parameters> = {
   name: 'search_models',
   description:
-    'Search the OpenRouter catalog with filters and a sort order. Returns one page of compact entries: id, context length, prices in USD per million tokens, modalities, reasoning support and the intelligence index, with the score of an index sort beside it. Price sorts, price bounds and paid_only are applied by this tool over every match, so the first row of a price sort is the cheapest by that price. prompt_price and completion_price are the listing price: what OpenRouter lists for the model with no filter, whatever the filters of the search. It names no endpoint, endpoints of the model may cost more or less, and price sorts and bounds use it. Use get_model for the details of one entry.',
+    'Search the OpenRouter catalog with filters and a sort order. Returns one page of compact entries: id, context length, prices in USD per million tokens, modalities, reasoning support and the intelligence index, with the score of an index sort beside it. Price sorts, price bounds and paid_only are applied by this tool over every match, so the first row of a price sort is the cheapest by that price. prompt_price and completion_price are the listing price: what OpenRouter lists for the model with no filter, whatever the filters of the search. It names no endpoint, endpoints of the model may cost more or less, and price sorts and bounds use it. Use get_model for the details of one entry: it lists prices by endpoint.',
   parameters,
   run(args, context) {
     const sort = isPriceSort(args.sort) ? undefined : args.sort;

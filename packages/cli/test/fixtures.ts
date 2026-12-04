@@ -290,6 +290,11 @@ export const toolRound = (
   return sseBody(...chunks);
 };
 
+/** The endpoints of `openai/gpt-oss-20b`, recorded from the public API without a key: eleven, among them a flex one that is not available and one without tools. */
+export const recordedEndpoints = load('endpoints.200.json') as {
+  data: Record<string, unknown> & { endpoints: Record<string, unknown>[] };
+};
+
 /** A whole list of these models in one reply, as the unfiltered list of a fake API answers. */
 export const wholeCatalog = (models: object[]) => ({
   data: models,

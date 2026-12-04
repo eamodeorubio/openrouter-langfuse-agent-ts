@@ -49,7 +49,11 @@ const events = async (question = 'q'): Promise<AskEvent[]> => {
   return all;
 };
 const chats = () => api.sent.filter((sent) => sent.method === 'POST');
-const gets = () => api.sent.filter((sent) => sent.method === 'GET');
+/** The reads of models, without the read of endpoints that goes with each. */
+const gets = () =>
+  api.sent.filter(
+    (sent) => sent.method === 'GET' && !sent.path.endsWith('/endpoints'),
+  );
 const messagesOf = (n: number) => chats()[n]?.body.messages ?? [];
 const toolContents = (n: number) =>
   messagesOf(n)
@@ -556,6 +560,19 @@ describe('the key stays out of what the model reads and the screen shows', () =>
     const result = toolContents(1)[0] ?? '';
     expect(result).not.toContain(KEY);
     expect(result).toContain('[redacted]');
+  });
+
+  it('replaces the key in the failure of an endpoints read, too', async () => {
+    api.reply(200, toolRound([call('c1', 'a/b')]));
+    api.replyGet('/model/a/b', 200, model('a/b'));
+    api.replyGet('/models/a/b/endpoints', 401, {
+      error: { message: `Bad key ${KEY}`, code: 401 },
+    });
+    api.reply(200, answer('x'));
+    await withKey();
+    const result = JSON.parse(toolContents(1)[0] ?? '');
+    expect(result.endpoints_error).toContain('[redacted]');
+    expect(result.endpoints_error).not.toContain(KEY);
   });
 
   it('replaces the key in the failure of a search, too', async () => {

@@ -5,7 +5,7 @@ description: A command-line tool that answers questions about OpenRouter and hel
 
 OpenRouter puts hundreds of models behind one API. Each has its own price, context window and strengths, and the cheapest listed price is rarely the cheapest way to do your job. `ask-openrouter` is a small command-line tool that answers your questions about OpenRouter and helps you find the model that fits your use case at the lowest cost.
 
-You ask in plain language. The model that answers does not rely on its memory, which goes stale; it looks models up in OpenRouter's live catalog, searches it by price and capability, and does the arithmetic of a cost estimate with a calculator. Here is a real run, with the lookups shown by `--verbose`:
+You ask in plain language. The model that answers does not rely on its memory, which goes stale; it looks models up in OpenRouter's live catalog, searches it by price and capability, and does the arithmetic of a cost estimate with a calculator. Here is a real run, with the lookups shown by `--verbose`. It was recorded before lookups listed endpoints; an answer now also names the [endpoint](tools/#looking-up-one-model) its price comes from and how to request it.
 
 ```text
 $ ask-openrouter --model anthropic/claude-haiku-4.5 --verbose -q "What would 5 million input tokens and 1 million output tokens cost on openai/gpt-oss-120b, and on openai/gpt-oss-20b?"

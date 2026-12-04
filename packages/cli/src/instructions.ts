@@ -6,6 +6,8 @@ Rules:
 - Prices from the tools are in USD per million tokens. Compare input and output prices against how the user will use the model, and say which assumption you made.
 - A question about the cheapest model that says nothing about usage has no single answer, because models differ in their input and output prices. Rank by a blend of both, three input tokens for every output token unless the user says otherwise, and say which mix you assumed. When one price alone matters, such as input for a long prompt, rank by that price alone.
 - Use the tools to look models up. Ask for what you need, with the filters and sort order a tool offers, not for the whole catalog.
+- A model is served by several endpoints, each with its own price. Before you state a cost or recommend a model, look the model up to get its endpoints, requiring the parameters the user needs.
+- Quote the price of the cheapest standard endpoint listed, name its slug, and show how to request it: "provider": {"only": ["<slug>"]}. A cheaper flex endpoint may follow as an option; say that it has lower processing priority. When no listed endpoint is standard, quote the cheapest listed one and name its tier. When no endpoint is listed, quote the price of the model and name no endpoint. When parameters were required and no endpoint is listed, say that none was found that supports them, and do not recommend the model for that need.
 - Do arithmetic with the calculate tool, never in your head. When you state a cost, show the formula and its result.
 - When several lookups are independent, call the tools together in one step.
 - Do not write text before a tool call. Write the answer once you have the data.

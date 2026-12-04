@@ -5,6 +5,7 @@ import {
 } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { PassThrough } from 'node:stream';
+import { recordedEndpoints } from './fixtures.js';
 import { isUnfilteredQuery } from './unfilteredList.js';
 
 export interface Sent {
@@ -68,6 +69,12 @@ export const withServer = async (
 };
 
 type Responder = (response: ServerResponse) => void;
+
+/** A lookup also reads the endpoints of its model. A test that queues none gets a model that has none. */
+const noEndpoints = (key: string): Responder | undefined =>
+  key.endsWith('/endpoints')
+    ? jsonResponder(200, { data: { ...recordedEndpoints.data, endpoints: [] } })
+    : undefined;
 
 /**
  * A stand-in for the OpenRouter API on a real loopback socket. It answers the
@@ -165,8 +172,11 @@ export const startFakeApi = async (): Promise<FakeApi> => {
       request.socket.destroy();
       return;
     }
+    const key = getKey(url);
     const respond =
-      method === 'GET' ? getQueues.get(getKey(url))?.shift() : queue.shift();
+      method === 'GET'
+        ? (getQueues.get(key)?.shift() ?? noEndpoints(key))
+        : queue.shift();
     if (!respond) {
       response.writeHead(501, { 'content-type': 'application/json' });
       response.end(
