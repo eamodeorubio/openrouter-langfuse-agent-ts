@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.3.2](https://github.com/eamodeorubio/openrouter-langfuse-agent-ts/compare/v1.3.1...v1.3.2) (2026-12-05)
+
+
+### Bug Fixes
+
+* show matching endpoints in search results and keep batch prices apart ([#76](https://github.com/eamodeorubio/openrouter-langfuse-agent-ts/issues/76)) ([2bf247f](https://github.com/eamodeorubio/openrouter-langfuse-agent-ts/commit/2bf247f2409fd5a748a03d3ce812070c3424cbf1))
+
 ## [1.3.1](https://github.com/eamodeorubio/openrouter-langfuse-agent-ts/compare/v1.3.0...v1.3.1) (2026-12-04)
 
 
