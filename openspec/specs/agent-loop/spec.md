@@ -108,22 +108,50 @@ The retry rule of `ask-question` SHALL apply to each chat request on its own. A 
 - **THEN** 3 chat requests were sent, `Checking.` was written once, and the exit code is 0
 
 ### Requirement: Instructions on endpoint prices
-The system message SHALL say that endpoints of a model differ in price, and that before the answer states a cost or recommends a model, the model is looked up for its endpoints, requiring the parameters the user needs. Independent look-ups SHALL be asked for together. The rule on naming no catalog tool still holds.
+The system message SHALL say that endpoints of a model differ in price and in what they support, and that before the answer states a cost or recommends a model, its endpoints are read: from a search that requires what the user needs, or from a look-up of that model, checking what each endpoint supports. It SHALL say that an endpoint already read needs no second look-up. Independent look-ups SHALL be asked for together. The rule on naming no catalog tool still holds.
 
 #### Scenario: Look up first
 - **WHEN** the system message is read
 - **THEN** it says the above and holds neither `get_model` nor `search_models`
 
 ### Requirement: Instructions on quoting a price
-The system message SHALL tell the model to quote the price of the cheapest standard endpoint listed, name its slug, and show how to request it: `"provider": {"only": ["<slug>"]}`. A cheaper flex endpoint MAY follow as an option, said to have lower processing priority.
+The system message SHALL tell the model to quote the price of the cheapest standard endpoint that is available and supports what the user needs, name its slug, and show how to request it: `"provider": {"only": ["<slug>"]}`. A cheaper flex endpoint MAY follow as an option, said to have lower processing priority.
 
 #### Scenario: Quoting
 - **WHEN** the system message is read
 - **THEN** it states each rule above, the request field included
 
 ### Requirement: Instructions when no standard endpoint is listed
-The system message SHALL tell the model: with endpoints listed and none standard, quote the cheapest listed one and name its tier. With no endpoint listed, quote the model's price and name no endpoint. With parameters required and no endpoint listed, also say that none was found that supports them, and do not recommend the model for that need.
+The system message SHALL tell the model: with suitable endpoints and none standard, quote the cheapest suitable one and name its tier. With no endpoint listed and nothing required, quote the model's price and name no endpoint. With something required and no suitable endpoint, say that none was found, and do not recommend the model for that need.
 
 #### Scenario: Falling short
+- **WHEN** the system message is read
+- **THEN** it states each rule above
+
+### Requirement: Instructions on batch variants
+The system message SHALL say that a model whose slug ends in `:batch` is a batch variant: its prices apply only to requests sent through the Batch API, which answers later, usually within 24 hours and with some providers within a few days, and does not stream. It SHALL say that all endpoints of such a model are batch endpoints, whatever tier they show, `standard` included. The rule on naming no catalog tool still holds.
+
+#### Scenario: What a batch variant is
+- **WHEN** the system message is read
+- **THEN** it states each fact above
+
+### Requirement: Instructions keep batch prices apart
+The system message SHALL tell the model: write the slug of a batch variant with its suffix; never state its price as the price of another model or of a live request; do not recommend it where someone waits for the answer.
+
+#### Scenario: Keeping apart
+- **WHEN** the system message is read
+- **THEN** it states each rule above
+
+### Requirement: Instructions on stating a batch price
+The system message SHALL tell the model that whenever the answer states the price of a batch variant, offered or asked about, it says that it is a batch price and shows the request: `POST https://openrouter.ai/api/v1/batches`, with `model` set to the slug without the suffix and, to pin an endpoint, `"provider": {"only": ["<slug>"]}` beside `model`. This replaces the request of a live endpoint.
+
+#### Scenario: Stating
+- **WHEN** the system message is read
+- **THEN** it states each rule above, the address and both request fields included
+
+### Requirement: Instructions on offering a batch variant
+The system message SHALL say that when the user says the work can wait, the answer MAY offer a batch variant beside the price of a live request, and that otherwise it does not recommend one. A user who says nothing about waiting has live work.
+
+#### Scenario: Offering
 - **WHEN** the system message is read
 - **THEN** it states each rule above

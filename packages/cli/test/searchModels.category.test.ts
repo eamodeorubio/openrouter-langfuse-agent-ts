@@ -5,6 +5,7 @@ import { createClient } from '../src/client.js';
 import { createCatalogCache } from '../src/tools/catalogCache.js';
 import { callTool, functionTools, TOOLS } from '../src/tools/registry.js';
 import type { ToolContext } from '../src/tools/types.js';
+import { serveNoEndpoints } from './endpointFixtures.js';
 import { recordedModelsList } from './fixtures.js';
 import { serveUnfiltered } from './unfilteredList.js';
 
@@ -30,6 +31,7 @@ const FIVE = ['a/1', 'a/2', 'a/3', 'a/4', 'a/5'].map((id) => model(id));
 
 /** Answers the list endpoint with the body, and records the queries it saw. The unfiltered list holds the same models, and its reads are not recorded. */
 const serve = (body: { data: object[] }, times = 1) => {
+  serveNoEndpoints();
   serveUnfiltered(body.data);
   const seen: Record<string, string>[] = [];
   nock('https://openrouter.ai')

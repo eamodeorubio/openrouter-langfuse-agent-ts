@@ -3,7 +3,7 @@ title: How the model finds answers
 description: The three tools the model can use while it answers, a lookup for one model, a search of the live catalog and a calculator, and how to watch them work.
 ---
 
-A model's memory goes stale. OpenRouter's catalog changes often, and a price remembered from training is often wrong by the time you read it. So the tool gives the model a way to check. It offers three tools. `get_model` fetches the details of a single model by its slug: `author/name`, with an optional variant such as `:free`. The result carries the description, the context window, the input and output modalities, the supported parameters, the prices, the reasoning support, the benchmark scores and the endpoints that serve the model. `search_models` finds models when the model does not know a slug yet. `calculate` does the arithmetic. All three are described below, under Looking up one model, Searching the catalog and Doing the arithmetic.
+A model's memory goes stale. OpenRouter's catalog changes often, and a price remembered from training is often wrong by the time you read it. So the tool gives the model a way to check. It offers three tools. `get_model` fetches the details of a single model by its slug: `author/name`, with an optional variant such as `:free`. The result carries the description, the context window, the input and output modalities, the supported parameters, the prices, the reasoning support, the benchmark scores and every endpoint that serves the model. `search_models` finds models, and shows with each one the endpoints that meet the search. `calculate` does the arithmetic. All three are described below, under Looking up one model, Searching the catalog and Doing the arithmetic.
 
 Prices come back in US dollars per million tokens, the unit OpenRouter uses on its model pages. The API sends them per token, as decimal strings, and the tool moves the decimal point itself so the model never has to. Prices that are not per token, such as a flat fee per request or per image, are left out. Conditional prices, like a higher rate above a certain prompt size, are kept. A routing model such as `openrouter/auto` has no fixed price, and its price shows as `null`.
 
@@ -11,26 +11,49 @@ The system instructions tell the model to use its tools instead of its memory, t
 
 ## Looking up one model
 
-A model on OpenRouter is usually served by several endpoints: a provider, and sometimes a service tier, each with its own price. The price listed for the model, the listing price, names none of them, so you cannot ask for it. For `openai/gpt-oss-20b` on 4 December 2026 the listing price was $0.17 and $0.36 per million input and output tokens, and a standard endpoint sold the model at $0.017 and $0.085.
+A model on OpenRouter is usually served by several endpoints: a provider, and sometimes a service tier, each with its own price and its own list of supported parameters. The price listed for the model, the listing price, names none of them, so you cannot ask for it. For `openai/gpt-oss-20b` on 4 December 2026 the listing price was $0.17 and $0.36 per million input and output tokens, and a standard endpoint sold the model at $0.017 and $0.085.
 
-So a lookup reads both, the model and its endpoints, in two requests that run together. `get_model` takes the slug and two optional arguments:
+A search already shows the endpoints that fit it, as [Searching the catalog](#searching-the-catalog) describes. A lookup is for the whole picture of one model you can name. `get_model` takes a single argument, the slug, and reads both the model and its endpoints, in two requests that run together, or in one when a search has already read the endpoints.
 
-| Argument               | What it does                                                                     |
-| ---------------------- | -------------------------------------------------------------------------------- |
-| `supported_parameters` | list only endpoints that support all of these, such as `tools` (none by default) |
-| `input_per_output`     | input tokens for each output token, to rank endpoints (3 by default)             |
+The result keeps the model's listing price under `pricing` and adds `endpoints`: every one OpenRouter lists, with no cap, and `endpoint_count` says how many. The available ones come first. Within each group the cheapest comes first, by a blend of three input tokens for each output token. Each entry holds:
 
-The result keeps the model's listing price under `pricing` and adds `endpoints`: at most five of the eligible ones, cheapest first by a blend of both prices. An endpoint is eligible when OpenRouter does not mark it with a problem status and it supports every parameter asked for. `endpoint_count` says how many were eligible. When none of the five cheapest is a standard endpoint and a standard one is eligible, the cheapest standard one takes the fifth place. As in a search, a number sent as text is read as a number.
+| Field                                        | What it says                                                        |
+| -------------------------------------------- | ------------------------------------------------------------------- |
+| `slug`                                       | the name to request the endpoint by                                 |
+| `provider_name`                              | who serves it                                                       |
+| `service_tier`                               | `standard`, or a tier such as `flex`                                |
+| `prompt_price`, `completion_price`           | input and output price                                              |
+| `overrides`                                  | conditional prices, when it has them                                |
+| `context_length`                             | its context window, which can differ between endpoints of one model |
+| `max_completion_tokens`, `max_prompt_tokens` | its own limits                                                      |
+| `supported_parameters`                       | the request parameters it accepts                                   |
+| `quantization`                               | the compression OpenRouter reports for it, if any                   |
+| `available`                                  | `false` when OpenRouter marks it with a problem status              |
+| `uptime_last_1d`                             | its uptime over the last day                                        |
 
-Each entry holds the endpoint's `slug`, its `service_tier`, its input and output prices, its context window, which can differ between endpoints of one model, and its conditional prices if it has any. A flex endpoint is cheaper and has lower processing priority, and it serves a request only when the request asks for it. A router such as `openrouter/auto` has no endpoints, and its list is empty, as it is when no endpoint is eligible. If the endpoints cannot be read, the lookup still succeeds with what is known of the model, `endpoints` and `endpoint_count` are `null` and `endpoints_error` says why.
+A flex endpoint is cheaper and has lower processing priority, and it serves a request only when the request asks for it. A router such as `openrouter/auto` has no endpoints, and its list is empty. If the endpoints cannot be read, the lookup still succeeds with what is known of the model, `endpoints` and `endpoint_count` are `null` and `endpoints_error` says why.
 
-The system instructions ask the model to look a model up, with the parameters you need, before it states a cost or recommends it. The answer should quote the cheapest standard endpoint listed, name its slug and show how to request it. It may add a cheaper flex endpoint as an option, saying that it has lower priority. When none of the listed ones is standard, it quotes the cheapest and names its tier. With no endpoint listed, it quotes the listing price and names none, and if you required parameters, it says that no endpoint was found with them and does not recommend the model for that need. The request goes in the body of your API call:
+The system instructions ask the model to read a model's endpoints, from a search or a lookup, before it states a cost or recommends it, and not to look up what it has already read. The answer should quote the cheapest standard endpoint that is available and does what you need, name its slug and show how to request it. It may add a cheaper flex endpoint as an option, saying that it has lower priority. When none of the suitable ones is standard, it quotes the cheapest and names its tier. When no endpoint is listed and you required nothing, it quotes the listing price and names none. When you required something and no endpoint offers it, it says so and does not recommend the model for that need. The request goes in the body of your API call:
 
 ```json
 { "provider": { "only": ["darkbloom/fp4"] } }
 ```
 
-Know what that costs you. A pinned request cannot fall back to another provider when the pinned one fails. A slug with no suffix, such as `amazon-bedrock`, also matches the other variants and regions of that provider, whose prices may differ; a longer slug, such as `amazon-bedrock/eu-west-1`, narrows the choice. The result has no field for quantization. Some slugs name it, as `darkbloom/fp4` does, and many do not, so a cheap endpoint may serve a compressed version of the model. And a search ranks by listing price, so a model with one very cheap endpoint may sit low in a list and never be looked up.
+Know what that costs you. A pinned request cannot fall back to another provider when the pinned one fails. A slug with no suffix, such as `amazon-bedrock`, also matches the other variants and regions of that provider, whose prices may differ; a longer slug, such as `amazon-bedrock/eu-west-1`, narrows the choice. A search entry has no field for quantization, and a cheap endpoint may serve a compressed version of the model, so ask for a lookup of the model when that matters.
+
+### Batch variants
+
+Some slugs end in `:batch`, such as `anthropic/claude-sonnet-5.5:batch`. Each is a batch variant of a model, and its price is real only for work sent through OpenRouter's [Batch API](https://openrouter.ai/docs/batch-quickstart.md). You hand over a set of requests and collect the answers later. Most batches finish within 24 hours, some providers take a few days, and nothing streams. On 5 December 2026 the catalog held 90 such variants among 464 entries, and several of them ranked among the cheapest.
+
+They arrive in search results beside everything else, and their endpoints may call themselves `standard`. Only the suffix gives them away, so the instructions explain it to the answering model. The model should keep the suffix on the slug, never offer a batch price as the price of a live request, and leave batch out of a recommendation for anyone who is waiting for the reply. If you say your work can wait, the model may offer the variant beside a live price; if you say nothing, it should treat the work as live and recommend no batch variant. Whenever it states a batch price, offered or asked about, it should say so and show where to send the work:
+
+```text
+POST https://openrouter.ai/api/v1/batches
+```
+
+The body names the model without the suffix, as `"model": "anthropic/claude-sonnet-5.5"`. It carries your requests in a list. To pin an endpoint, put `"provider": {"only": ["<slug>"]}` beside `"model"`, outside that list; a `provider` field inside a single request pins nothing. OpenRouter's documentation speaks of provider slugs there, and not every endpoint slug has been tried.
+
+These are instructions to a model, and a model can miss them. When an answer quotes a price that looks too good, check the slug for the suffix. A model can also drop the suffix, so compare the figure with the model's page on OpenRouter, or ask for a lookup of the slug without `:batch`.
 
 ## Watching it work
 
@@ -87,9 +110,9 @@ A model that keeps asking for lookups gets stopped. After eight rounds that end 
 | `min_tool_success_rate`                        | tool-calling reliability floor, from 0 to 1                                 |
 | `max_age_days`                                 | only recent models                                                          |
 | `zero_data_retention`                          | only models with zero-data-retention endpoints                              |
-| `limit`, `offset`                              | the page: 1 to 50 entries (10 by default), and where it starts              |
+| `limit`, `offset`                              | the page: 1 to 10 models (5 by default), and where it starts                |
 
-Weaker models often send a number or a boolean as text: `"3"` for a number, `"true"` for a boolean. The tool reads either form for every numeric argument and for the two boolean ones, `paid_only` and `zero_data_retention`, and the schema it offers says so. A boolean's text is read in any letter case, so `"True"` and `"FALSE"` work as well as `"true"` and `"false"`. Anything else comes back to the model as an error: text that is not a number, a number the argument does not allow (a fraction where a whole number is needed, a value out of range), a boolean that is not true or false in any letter case, such as `"yes"`, `"1"` or `" true"` with a space. The error names the argument, shows what it sent and says what to send, such as `limit: must be a whole number from 1 to 50; got "many".`
+Weaker models often send a number or a boolean as text: `"3"` for a number, `"true"` for a boolean. The tool reads either form for every numeric argument and for the two boolean ones, `paid_only` and `zero_data_retention`, and the schema it offers says so. A boolean's text is read in any letter case, so `"True"` and `"FALSE"` work as well as `"true"` and `"false"`. Anything else comes back to the model as an error: text that is not a number, a number the argument does not allow (a fraction where a whole number is needed, a value out of range), a boolean that is not true or false in any letter case, such as `"yes"`, `"1"` or `" true"` with a space. The error names the argument, shows what it sent and says what to send, such as `limit: must be a whole number from 1 to 10; got "many".`
 
 A search by `category` takes another route, because OpenRouter will not combine it with a page or with a list of required parameters. It answers such a request with an error, and its API reference says nothing about either rule. So for a category the tool asks for the category's whole list, keeps the models that support every parameter in `supported_parameters`, and cuts the page itself. The model sends the same arguments as always.
 
@@ -101,11 +124,33 @@ OpenRouter lists one input price and one output price for each model, and a filt
 
 So a search uses two lists. The filtered list supplies the models, which any price bound then narrows. The listing prices come from the unfiltered list: the catalog read with no filter at all. Within a run, a model shows the same price in every search, whatever the search asked for. A model that the unfiltered list lacks shows `null` for both prices.
 
-A listing price names no endpoint, and the endpoints of a model may cost more or less than it. The description of `search_models` tells the answering model so, and sends it to `get_model` for the prices by endpoint.
+A listing price names no endpoint, and the endpoints of a model may cost more or less than it. The description of `search_models` tells the answering model so. The prices a request can get are those of the endpoints listed with each model.
 
 The price bounds and the price sorts judge the listing price too, which is why the tool applies them itself. A bound includes its value, and a model without a price fails every bound on that price.
 
 The tool reads the unfiltered list once in a run, on the first search, and keeps it. If that read fails, the search fails with the API's message, and the next search tries the read again. The tool never falls back to the prices of a filtered list.
+
+### The endpoints in a result
+
+Each model on a page comes with `endpoints`, every available endpoint that meets the search, however many there are, and `endpoint_count`. Each endpoint holds the `slug`, the `service_tier`, both prices, the `context_length` and any conditional prices. The cheapest comes first: by input price in an input price sort, by output price in an output price sort, and otherwise by the blend.
+
+What an endpoint must meet depends on the argument:
+
+| Argument                                       | What it does to the endpoints                                         |
+| ---------------------------------------------- | --------------------------------------------------------------------- |
+| `supported_parameters`                         | keeps those that support every one                                    |
+| `min_context_length`                           | keeps those with a window at least that large                         |
+| the four price bounds                          | keeps those whose own price is within the bound                       |
+| `providers`                                    | keeps those of a named provider, in any letter case                   |
+| `zero_data_retention`, `min_tool_success_rate` | nothing: OpenRouter filters the models, and endpoints are not checked |
+
+No other argument touches the endpoints.
+
+So a model can match a search and show an empty list. OpenRouter picks the models, and the tool then judges each endpoint. A model may have no single endpoint that passes. Price bounds make this likelier, because they choose models by listing price and endpoints by their own. The reverse happens too: a model whose listing price misses a bound is left out, even if one of its endpoints would pass. Ranking has the same limit. A model with one very cheap endpoint may sit pages down in a list sorted by listing price.
+
+An empty list and a missing one mean different things. `[]` with a count of 0 says the endpoints were read and none matches. `null` with a `null` count says they could not be read, `endpoints_error` says why, and whether one matches is unknown. A failed read marks that model alone; the rest of the page arrives as usual.
+
+The endpoints come from one request for each model on the page, all running together. The tool keeps what it reads until the run ends, so another search or a lookup of the same model asks again only if the first read failed.
 
 ### Benchmark scores
 
@@ -125,15 +170,15 @@ So the tool does the price sorts itself, and offers six: `input-price-low-to-hig
 
 A question about the cheapest model that says nothing about usage has no single answer. The system message tells the model to rank by the blend at the default mix, and to say which mix it assumed. It ranks by one price alone only when one price alone matters, such as input for a long prompt.
 
-To sort by price, or to apply a price bound, the tool reads every match of the other filters from OpenRouter, up to 5,000 models, and keeps them in memory for the rest of the run. The catalog holds a few hundred models today, so that is one request, beside the one for the unfiltered list. A second page, another price sort, another bound or `paid_only` over the same matches costs no further request. A bound beside one of OpenRouter's own orders, such as `newest`, keeps that order, and a different order means a new read. Past 5,000 matches the tool answers with an error that asks for narrower filters. A free model has a price of 0 and comes first in a low-to-high order; `paid_only` drops it, along with models whose price OpenRouter does not give. The tool tells the model to send `paid_only` only when the user asks for a paid model, since a free model is a valid answer to a plain "cheapest" question. The other orders, such as `newest` or `context-high-to-low`, stay with OpenRouter, which applies them to one page. In a search by category OpenRouter orders the whole list, and a search with neither a price sort nor a price bound asks for that list again for each page.
+To sort by price, or to apply a price bound, the tool reads every match of the other filters from OpenRouter, up to 5,000 models, and keeps them in memory for the rest of the run. The catalog holds a few hundred models today, so that is one request, beside the one for the unfiltered list. A second page, another price sort, another bound or `paid_only` over the same matches costs no further read of the model list; only the endpoints of models not yet read are requested. A bound beside one of OpenRouter's own orders, such as `newest`, keeps that order, and a different order means a new read. Past 5,000 matches the tool answers with an error that asks for narrower filters. A free model has a price of 0 and comes first in a low-to-high order; `paid_only` drops it, along with models whose price OpenRouter does not give. The tool tells the model to send `paid_only` only when the user asks for a paid model, since a free model is a valid answer to a plain "cheapest" question. The other orders, such as `newest` or `context-high-to-low`, stay with OpenRouter, which applies them to one page. In a search by category OpenRouter orders the whole list, and a search with neither a price sort nor a price bound asks for that list again for each page.
 
 A model missing either price comes last in a blended sort. A model that asks for something the tool does not accept is told what to send instead. A request for `pricing-low-to-high` gets the three price sorts that replace it, `paid_only` without a price sort gets the list of price sorts, and `input_per_output` without a blended sort is refused with the two blended sorts to choose from.
 
-Each entry in the answer is compact: the slug and name, the creation date, the context window, the maximum output size, the input and output prices in USD per million tokens, the modalities, whether the model reasons, and its Artificial Analysis intelligence index (or `null` when it has none). A search sorted by another of these indexes adds that score to each entry under the index's own name, such as `legal_index`, or `null`. The description is left out; `get_model` gives it. The answer also carries the total number of matches and the offset of the next page, or `null` on the last one, so the model can ask for more when the first page is not enough.
+Apart from its endpoints, each entry in the answer is compact: the slug and name, the creation date, the context window, the maximum output size, the input and output prices in USD per million tokens, the modalities, whether the model reasons, and its Artificial Analysis intelligence index (or `null` when it has none). A search sorted by another of these indexes adds that score to each entry under the index's own name, such as `legal_index`, or `null`. The description is left out; `get_model` gives it. The answer also carries the total number of matches and the offset of the next page, or `null` on the last one, so the model can ask for more when the first page is not enough.
 
-Every result stays in the conversation and is sent again with each later request, so a large page costs tokens on every round. The run below, whose model asked for a page of 50, used 11,010 prompt tokens across its two rounds. The two-lookup comparison above, recorded when lookups were smaller, used 2,678. The model chooses the page size; the limit of 50 caps it.
+Every result stays in the conversation and is sent again with each later request, so a large page costs tokens on every round. That is why a page holds 5 models unless the model asks for more, and never more than 10. A popular model can bring dozens of endpoints with it. The run below, recorded when a page could hold 50 models and listed no endpoints, used 11,010 prompt tokens across its two rounds. The two-lookup comparison above, recorded when lookups were smaller, used 2,678.
 
-Here is a real run, recorded before the price sorts and the listing prices existed, so its figures come from the filtered list. Its model made a single search and asked for a page of 50. The `pricing-low-to-high` it chose is no longer offered; the free models led the list either way:
+Here is a real run, recorded before the price sorts, the listing prices and the endpoints in results existed, so its figures come from the filtered list. Its model made a single search and asked for a page of 50. The `pricing-low-to-high` it chose is no longer offered; the free models led the list either way:
 
 ```text
 $ ask-openrouter --model anthropic/claude-haiku-4.5 --verbose -q "Find me the 3 cheapest models that support tool calling and have at least a 200k context window. Give prices per million tokens."

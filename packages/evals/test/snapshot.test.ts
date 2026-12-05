@@ -15,6 +15,7 @@ import {
   toModels,
   writeSnapshot,
 } from '../src/oracle/snapshot.js';
+import { escapeRegExp } from '../src/regexp.js';
 
 const apiModel = (over: Record<string, unknown> = {}) => ({
   id: 'a/b',
@@ -259,7 +260,7 @@ describe('fetching the snapshot', () => {
     const url = 'http://127.0.0.1:9/api/v1/models';
     await expect(fetchSnapshot(url)).rejects.toThrow(
       new RegExp(
-        `^Could not fetch the model catalog from ${url.replace(/[./]/g, '\\$&')}: `,
+        `^Could not fetch the model catalog from ${escapeRegExp(url)}: `,
       ),
     );
   });
@@ -505,7 +506,7 @@ describe('a snapshot file that is not a snapshot', () => {
     const missing = path.join(dir, 'absent.json');
     expect(() => loadSnapshot(missing)).toThrow(
       new RegExp(
-        `^The snapshot ${missing.replace(/[./]/g, '\\$&')} cannot be read: .*ENOENT`,
+        `^The snapshot ${escapeRegExp(missing)} cannot be read: .*ENOENT`,
       ),
     );
     const bad = write('nope');
@@ -594,7 +595,7 @@ describe('writing the snapshot where it cannot be written', () => {
     );
     expect(() => writeSnapshot(dir, { fetchedAt: 'x', models: [] })).toThrow(
       new RegExp(
-        `^The snapshot ${file.replace(/[./]/g, '\\$&')} cannot be written: .*ENOENT`,
+        `^The snapshot ${escapeRegExp(file)} cannot be written: .*ENOENT`,
       ),
     );
   });

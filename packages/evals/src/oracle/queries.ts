@@ -1,5 +1,5 @@
 import { finite } from '../json.js';
-import type { CatalogModel } from './snapshot.js';
+import { type CatalogModel, isBatch } from './snapshot.js';
 import { parseWorkload, workloadCost } from './workload.js';
 
 export class QueryError extends Error {}
@@ -260,11 +260,20 @@ const withinBudget: Query = (models, params) => {
     .sort();
 };
 
+/** A query about what a live request costs, which no batch variant answers. */
+const live =
+  (query: Query): Query =>
+  (models, params) =>
+    query(
+      models.filter((model) => !isBatch(model.id)),
+      params,
+    );
+
 const QUERIES = new Map<string, Query>([
-  ['cheapest-blended', cheapestBlended],
-  ['cheapest-input', cheapestInput],
+  ['cheapest-blended', live(cheapestBlended)],
+  ['cheapest-input', live(cheapestInput)],
   ['matching', matching],
-  ['within-budget', withinBudget],
+  ['within-budget', live(withinBudget)],
   ['top-index', topIndex],
 ]);
 

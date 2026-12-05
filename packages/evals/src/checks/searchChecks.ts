@@ -1,4 +1,5 @@
 import { finite, isObject, parseJson } from '../json.js';
+import { isBatch } from '../oracle/snapshot.js';
 import { readCase } from './caseSpec.js';
 import { matchesCount } from './figures.js';
 import { acceptableSlugs } from './oracleSlugs.js';
@@ -96,7 +97,9 @@ export const topOfSearch: Check = (output, context) => {
   const { search = {} } = readCase(context);
   if (!sentFilters(run, search)) return pass('Left to wrong-search.');
   const [call] = searchCalls(run);
-  const listed = call ? listedModels(call.output) : [];
+  const listed = (call ? listedModels(call.output) : []).filter(
+    (model) => !isBatch(model.id),
+  );
   const [top, ...rest] = asksForPaid(run.question)
     ? listed.filter(isPaid)
     : listed;

@@ -75,29 +75,39 @@ export const listedModels = (output: string): ListedModel[] => {
   );
 };
 
+/** What may hold a model in a result: a lookup is one itself, and a search page holds its entries. */
+export const modelResults = (result: unknown): Json[] => {
+  // Stryker disable next-line ArrayDeclaration: equivalent because a string in the list holds no id and no endpoints
+  if (!isObject(result)) return [];
+  return [result, ...searchEntries(result)].filter(isObject);
+};
+
 /** The ids of the models the successful calls returned: a `get_model` id and the ids of a `search_models` page. */
 export const modelIds = (calls: readonly ToolCall[]): string[] =>
-  calls.flatMap((call) => {
-    const result = call.failed ? undefined : parseJson(call.output);
-    if (!isObject(result)) return [];
-    return [result, ...searchEntries(result)].flatMap((candidate) =>
-      isObject(candidate) && typeof candidate.id === 'string'
-        ? [candidate.id.toLowerCase()]
-        : [],
-    );
-  });
+  calls.flatMap((call) =>
+    modelResults(call.failed ? undefined : parseJson(call.output)).flatMap(
+      ({ id }) => (typeof id === 'string' ? [id.toLowerCase()] : []),
+    ),
+  );
 
-/** A place that holds a model: its search entry, or its lookup with the endpoints listed. */
+/** A place that holds a model: its search entry or its lookup, with the endpoints listed. */
 interface Place {
   record: ModelRecord;
   endpoints: ModelRecord[];
 }
 
-/** The `endpoints` of a `get_model` result, or none: a saved run, a failed read and a search entry hold none. */
-export const endpointRecords = (result: Json): ModelRecord[] =>
+/**
+ * The `endpoints` of a lookup or of a search entry that `counts` keeps, or
+ * none: a failed read and some saved runs hold none.
+ */
+export const endpointRecords = (
+  model: Json,
+  counts: (endpoint: Json) => boolean = () => true,
+): ModelRecord[] =>
   // Stryker disable next-line ArrayDeclaration: equivalent because a string in the list is never an object
-  (Array.isArray(result.endpoints) ? result.endpoints : [])
+  (Array.isArray(model.endpoints) ? model.endpoints : [])
     .filter(isObject)
+    .filter(counts)
     .map(fromSearchEntry);
 
 /** Every place of the successful calls that holds the model, in call order. */
@@ -114,7 +124,7 @@ const placesOf = (calls: readonly ToolCall[], slug: string): Place[] =>
       (candidate) => isObject(candidate) && sameSlug(candidate.id, slug),
     );
     return isObject(entry)
-      ? [{ record: fromSearchEntry(entry), endpoints: [] }]
+      ? [{ record: fromSearchEntry(entry), endpoints: endpointRecords(entry) }]
       : [];
   });
 
@@ -137,7 +147,7 @@ export const pairOf = ({
 
 /**
  * The record of a model, with every price pair and context window a run may
- * state for it. Once a lookup lists endpoints, each place and each endpoint
+ * state for it. Once a result lists endpoints, each place and each endpoint
  * counts. A run without endpoints is judged by its record alone.
  */
 export const modelFigures = (

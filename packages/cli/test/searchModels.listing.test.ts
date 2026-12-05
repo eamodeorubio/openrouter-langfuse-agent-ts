@@ -7,6 +7,7 @@ import { PRICE_SORTS } from '../src/tools/priceSort.js';
 import { callTool, functionTools, TOOLS } from '../src/tools/registry.js';
 import { searchModels } from '../src/tools/searchModels.js';
 import type { ToolContext } from '../src/tools/types.js';
+import { serveNoEndpoints } from './endpointFixtures.js';
 import { recordedModelsList } from './fixtures.js';
 import { isUnfilteredQuery, serveUnfiltered } from './unfilteredList.js';
 
@@ -35,6 +36,7 @@ const list = (models: object[], next: string | null = null) => ({
 
 /** Answers every read of a list that is not the unfiltered list, and records the queries it saw. */
 const serveFiltered = (models: object[]) => {
+  serveNoEndpoints();
   const seen: Record<string, unknown>[] = [];
   nock(HOST)
     .persist()
@@ -370,7 +372,7 @@ describe('search_models price rules', () => {
               ? [`m/${i}`]
               : [],
           );
-          const page = await pageOf({ ...bounds, sort, limit: 50 });
+          const page = await pageOf({ ...bounds, sort, limit: 10 });
           expect(page.models.map((entry) => entry.id).sort()).toEqual(expected);
           expect(page.total).toBe(expected.length);
         },
@@ -453,7 +455,7 @@ describe('search_models description of prices', () => {
 
   it('says what prompt_price and completion_price are, and what they are not', () => {
     expect(text).toContain(
-      'prompt_price and completion_price are the listing price: what OpenRouter lists for the model with no filter, whatever the filters of the search. It names no endpoint, endpoints of the model may cost more or less, and price sorts and bounds use it.',
+      'prompt_price and completion_price of a model are its listing price: what OpenRouter lists for the model with no filter, whatever the filters of the search. It names no endpoint, endpoints of the model may cost more or less, and price sorts and bounds use it.',
     );
   });
 });

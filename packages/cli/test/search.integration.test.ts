@@ -51,7 +51,12 @@ const cli = async (argv: string[]) => {
 };
 
 const isFilteredRead = (sent: Sent) =>
-  sent.method === 'GET' && sent.query.get('output_modalities') !== 'all';
+  sent.method === 'GET' &&
+  sent.path === '/api/v1/models' &&
+  sent.query.get('output_modalities') !== 'all';
+
+const isListRead = (sent: Sent) =>
+  sent.method === 'GET' && sent.path === '/api/v1/models';
 
 const SEARCH = {
   sort: 'newest',
@@ -129,6 +134,8 @@ describe('a question that needs a search', () => {
       supports_reasoning: true,
       intelligence_index: 9.9,
       created: '2026-06-17',
+      endpoints: [],
+      endpoint_count: 0,
     });
     expect(page.models[1].intelligence_index).toBeNull();
     expect(JSON.stringify(page)).not.toContain('description');
@@ -257,7 +264,7 @@ describe('a question about the cheapest input price', () => {
     const result = await cli(['-q', 'Cheapest by input and by output?']);
     expect(result.code).toBe(0);
     expect(api.sent.filter(isFilteredRead)).toHaveLength(1);
-    expect(api.sent.filter((sent) => sent.method === 'GET')).toHaveLength(2);
+    expect(api.sent.filter(isListRead)).toHaveLength(2);
   });
 });
 

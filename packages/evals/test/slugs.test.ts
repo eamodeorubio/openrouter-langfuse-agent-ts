@@ -88,7 +88,30 @@ describe('grounding', () => {
     ['c/d:free', false],
     ['x/y', false],
   ])('of %s in the sources is %s', (slug, grounded) => {
-    expect(isGrounded(slug, sources)).toBe(grounded);
+    expect(isGrounded(slug, sources, new Set([slug]))).toBe(grounded);
+  });
+});
+
+describe('grounding beside a batch variant', () => {
+  it.each<[string[], string[], boolean]>([
+    [['a/b:batch'], ['a/b'], false],
+    [['a/b:batch'], ['a/b:batch', 'a/b'], true],
+    [['a/b:batch', 'a/b'], ['a/b'], true],
+    [['a/b:batch', 'a/b:free'], ['a/b'], true],
+    [['a/b:batch'], ['x/y:batch', 'a/b'], false],
+  ])(
+    'with %j in the sources and %j in the answer, a/b is %s',
+    (sources, named, grounded) => {
+      expect(isGrounded('a/b', new Set(sources), new Set(named))).toBe(
+        grounded,
+      );
+    },
+  );
+
+  it('grounds the batch variant itself', () => {
+    expect(isGrounded('a/b:batch', new Set(['a/b:batch']), new Set())).toBe(
+      true,
+    );
   });
 });
 
