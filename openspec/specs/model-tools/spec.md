@@ -6,12 +6,7 @@ Defines the two tools the model uses to read OpenRouter's catalog: `get_model` f
 ## Requirements
 
 ### Requirement: get_model arguments
-`get_model` SHALL take `slug`, required: `author/name`, with an optional `:variant` suffix. A value that is not two non-empty parts around one `/` SHALL fail validation. It SHALL take two optional arguments, `supported_parameters` and `input_per_output`. A `null` value SHALL be read as absent. Unknown arguments SHALL fail validation.
-
-| Argument | Type | Meaning |
-| --- | --- | --- |
-| `supported_parameters` | non-empty list of non-empty strings | list only endpoints that support all of them |
-| `input_per_output` | number > 0, or its text, default 3 | input tokens per output token, to rank endpoints |
+`get_model` SHALL take one argument, `slug`, required: `author/name`, with an optional `:variant` suffix. A value that is not two non-empty parts around one `/` SHALL fail validation. Unknown arguments SHALL fail validation.
 
 | `slug` | Result |
 | --- | --- |
@@ -24,12 +19,12 @@ Defines the two tools the model uses to read OpenRouter's catalog: `get_model` f
 - **THEN** the CLI requests `GET /api/v1/model/openai/gpt-5:free`
 
 #### Scenario: Bad mix
-- **WHEN** the model sends `input_per_output: 0`
-- **THEN** the result is `Invalid arguments. input_per_output: must be above 0, the input tokens for each output token, such as 3; got 0.`
+- **WHEN** the model sends `input_per_output`, with any value
+- **THEN** the call fails validation and names the argument, and no request is made
 
 #### Scenario: Described
 - **WHEN** the schema of `get_model` is read
-- **THEN** both optional arguments state their meaning and default
+- **THEN** it offers `slug` and no other argument
 
 ### Requirement: get_model result
 `get_model` SHALL return these fields of the API's model: `id`, `name`, `description`, `created` (ISO date), `knowledge_cutoff`, `expiration_date`, `context_length`, `max_completion_tokens`, `input_modalities`, `output_modalities`, `tokenizer`, `supported_parameters`, `pricing`, `reasoning`, `benchmarks`. It SHALL add `endpoints` and `endpoint_count`, and `endpoints_error` when the endpoints cannot be read. Fields the API omits SHALL be omitted. It SHALL return no other field. `benchmarks` SHALL NOT hold `coding_index` or `agentic_index`, and `benchmarks.artificial_analysis` SHALL hold only the indexes that have a score.
@@ -93,7 +88,7 @@ Every price a tool returns SHALL be a number in USD per million tokens, converte
 | `min_tool_success_rate` | number 0 to 1 | tool-calling reliability floor |
 | `max_age_days` | integer ≥ 0 | newest models only |
 | `zero_data_retention` | boolean | only models with zero-data-retention endpoints |
-| `limit` | integer 1 to 50, default 10 | page size |
+| `limit` | integer 1 to 10, default 5 | page size |
 | `offset` | integer ≥ 0, default 0 | records to skip |
 
 #### Scenario: Cheap tool-capable models
@@ -102,7 +97,7 @@ Every price a tool returns SHALL be a number in USD per million tokens, converte
 
 #### Scenario: Null as absent
 - **WHEN** the model sends every argument as `null`, as some providers make it do
-- **THEN** the call is valid, the request carries only `limit=10` and `offset=0`, and the schema offered to the model allows `null` for each optional argument
+- **THEN** the call is valid, the model list request carries only `limit=5` and `offset=0`, and the schema offered to the model allows `null` for each optional argument
 
 #### Scenario: Bounds
 - **WHEN** the model sends a `limit` of the table
@@ -110,8 +105,8 @@ Every price a tool returns SHALL be a number in USD per million tokens, converte
 
 | `limit` | Result |
 | --- | --- |
-| 1, 50 | valid |
-| 0, 51, 2.5, `"ten"` | validation failure |
+| 1, 10 | valid |
+| 0, 11, 50, 2.5, `"ten"` | validation failure |
 
 #### Scenario: Removed sorts
 - **WHEN** the model sends a `sort` from the table
@@ -167,7 +162,7 @@ Every price a tool returns SHALL be a number in USD per million tokens, converte
 - **THEN** the call fails validation
 
 ### Requirement: search_models result
-`search_models` SHALL return `total` (matches in the catalog), `offset`, `next_offset` (`null` on the last page) and `models`, in the order of the sort: the API's for an API sort, the tool's for a price sort. Each model holds `id`, `name`, `context_length`, `max_completion_tokens`, `prompt_price`, `completion_price`, `input_modalities`, `output_modalities`, `supports_reasoning`, `intelligence_index` and `created`. With a sort by another Artificial Analysis index, each model SHALL also hold that index under its own name, `null` when unscored. It SHALL NOT hold the description, `coding_index` or `agentic_index`.
+`search_models` SHALL return `total` (matches in the catalog), `offset`, `next_offset` (`null` on the last page) and `models`, in the order of the sort: the API's for an API sort, the tool's for a price sort. Each model holds `id`, `name`, `context_length`, `max_completion_tokens`, `prompt_price`, `completion_price`, `input_modalities`, `output_modalities`, `supports_reasoning`, `intelligence_index`, `created`, `endpoints` and `endpoint_count`, and `endpoints_error` when they cannot be read. With a sort by another Artificial Analysis index, each model SHALL also hold that index under its own name, `null` when unscored. It SHALL NOT hold the description, `coding_index` or `agentic_index`.
 
 #### Scenario: Page of two
 - **WHEN** the API returns 2 models of 37 matches for `offset: 0`
@@ -251,8 +246,8 @@ A validation failure on `sort`, `input_per_output`, `paid_only`, `zero_data_rete
 | `paid_only: true`, no price sort | `paid_only: needs a price sort. Set sort to one of "input-price-low-to-high", "input-price-high-to-low", "output-price-low-to-high", "output-price-high-to-low", "blended-price-low-to-high", "blended-price-high-to-low".` |
 | `input_per_output: 3`, no blended sort | `input_per_output: applies to a blended sort only. Set sort to "blended-price-low-to-high" or "blended-price-high-to-low", or leave input_per_output out.` |
 | `input_per_output: 0` | `input_per_output: must be above 0, the input tokens for each output token, such as 3; got 0.` |
-| `limit: "many"` | `limit: must be a whole number from 1 to 50; got "many".` |
-| `limit: [1]` | `limit: must be a whole number from 1 to 50; got [1].` |
+| `limit: "many"` | `limit: must be a whole number from 1 to 10; got "many".` |
+| `limit: [1]` | `limit: must be a whole number from 1 to 10; got [1].` |
 | `paid_only: "yes"` | `paid_only: must be true or false, sent as a boolean or as the text "true" or "false"; got "yes".` |
 | `zero_data_retention: 1` | `zero_data_retention: must be true or false, sent as a boolean or as the text "true" or "false"; got 1.` |
 
@@ -268,15 +263,15 @@ With `paid_only: true` and a price sort, `search_models` SHALL drop every model 
 - **THEN** `total` is 237 and no free or unpriced model appears on any page
 
 ### Requirement: Price sorts use one fetch per filter set
-A price sort or a price bound SHALL read every match of the API filters, with the API sort if any, through as many pages as it takes, and keep it for the run. A later call with the same API filters and API sort SHALL read them no more, whatever its price sort, bounds, `paid_only`, `input_per_output`, `limit` or `offset`. A failed fetch SHALL NOT be kept. A call with neither SHALL fetch one page of matches and keep no match.
+A price sort or a price bound SHALL read every match of the API filters, with the API sort if any, through as many pages as it takes, and keep it for the run. A later call with the same API filters and API sort SHALL read the matches no more, whatever its price sort, bounds, `paid_only`, `input_per_output`, `limit` or `offset`. A failed fetch SHALL NOT be kept. A call with neither SHALL fetch one page of matches and keep no match.
 
 #### Scenario: Paging through a sort
 - **WHEN** the model asks for `input-price-low-to-high` with `limit: 10`, then again with `offset: 10`
-- **THEN** the API receives the requests of the first call only
+- **THEN** the second call requests no model list
 
 #### Scenario: Another sort of the same matches
 - **WHEN** the model then asks for `output-price-low-to-high` with the same filters
-- **THEN** the API receives no request
+- **THEN** the API receives no model list request
 
 #### Scenario: Other filters
 - **WHEN** the model asks for the same sort with a different `min_context_length`
@@ -292,7 +287,7 @@ A price sort or a price bound SHALL read every match of the API filters, with th
 
 #### Scenario: Another bound
 - **WHEN** the model searches with `max_prompt_price: 1`, then with `max_prompt_price: 2` and the same other arguments
-- **THEN** the second call makes no request
+- **THEN** the second call requests no model list
 
 #### Scenario: Too many matches under a bound
 - **WHEN** a call with a price bound matches more than 5 pages of 1000
@@ -309,7 +304,7 @@ A price sort or a price bound SHALL read every match of the API filters, with th
 | --- | --- |
 | `"200000"`, `" 3 "`, `"+3"`, `".5"`, `"3."`, `"1e3"`, `"0003"` | valid, read as that number |
 | `""`, `" "`, `"abc"`, `"0x10"`, `"Infinity"`, `"NaN"`, `"1,000"`, `"3 tokens"`, `"1e999"` | validation failure |
-| `"0"` for `limit`, `"51"` for `limit`, `"2.5"` for `limit` | validation failure, as the number would |
+| `"0"` for `limit`, `"11"` for `limit`, `"2.5"` for `limit` | validation failure, as the number would |
 
 #### Scenario: What each numeric argument must be
 - **WHEN** a numeric argument gets a value it does not accept
@@ -323,7 +318,7 @@ A price sort or a price bound SHALL read every match of the API filters, with th
 | `min_intelligence_index` | `a score, 0 or more` |
 | `min_tool_success_rate` | `a rate from 0 to 1` |
 | `max_age_days` | `a whole number of days, 0 or more` |
-| `limit` | `a whole number from 1 to 50` |
+| `limit` | `a whole number from 1 to 10` |
 | `offset` | `a whole number, 0 or more` |
 
 #### Scenario: Boolean text
@@ -396,7 +391,7 @@ With `category`, the tool SHALL keep the models that list every one of `supporte
 
 #### Scenario: Price sort
 - **WHEN** the call has `category` and a price sort
-- **THEN** the price order and `paid_only` apply to the kept models before the page, and a later page makes no request
+- **THEN** the price order and `paid_only` apply to the kept models before the page, and a later page requests no model list
 
 ### Requirement: A category list that continues is refused
 When the API answers a category request with a link to a next page, the call SHALL return a tool result that says the list is incomplete and asks for a search without `category`. It SHALL NOT return part of the list.
@@ -502,35 +497,8 @@ The description of `search_models` SHALL say that `prompt_price` and `completion
 - **WHEN** the description of `search_models` is read
 - **THEN** it says all of the above
 
-### Requirement: Which endpoints get_model lists
-`get_model` SHALL read `GET /api/v1/models/{author}/{name}/endpoints`. An endpoint is eligible when its status is 0 or absent and it supports every requested parameter. `endpoints` SHALL hold at most five eligible ones, by ascending blended price at `input_per_output`, ties by slug, unpriced last. `endpoint_count` SHALL count all eligible ones.
-
-#### Scenario: Five cheapest
-- **WHEN** a model has eight eligible standard endpoints
-- **THEN** `endpoints` holds the five with the lowest blended price, in order, and `endpoint_count` is 8
-
-#### Scenario: Parameters
-- **WHEN** the call requires `tools` and the cheapest endpoint lacks it
-- **THEN** that endpoint is neither listed nor counted
-
-#### Scenario: Unavailable
-- **WHEN** an endpoint has status -2
-- **THEN** it is neither listed nor counted
-
-#### Scenario: Mix
-- **WHEN** endpoint `p` costs 1 and 5, endpoint `q` costs 2 and 1, and `input_per_output` is 3
-- **THEN** `q` comes first, and with `input_per_output: 10` `p` comes first
-
-#### Scenario: A standard endpoint is always shown
-- **WHEN** the five cheapest eligible endpoints are flex or priority and a sixth is standard
-- **THEN** the cheapest standard endpoint takes the fifth place
-
-#### Scenario: No endpoint
-- **WHEN** the model is a router and the API lists no endpoint
-- **THEN** `endpoints` is empty and `endpoint_count` is 0
-
 ### Requirement: What an endpoint entry holds
-Each entry SHALL hold `slug` (the API's `tag`), `service_tier` (`standard` when the API gives none), `prompt_price` and `completion_price` in USD per million tokens, `context_length`, and `overrides`, shaped as in `pricing`, when the endpoint has them. It SHALL hold no other field.
+An entry in a search SHALL hold `slug` (the API's `tag`), `service_tier` (`standard` when the API gives none), `prompt_price` and `completion_price` in USD per million tokens, `context_length`, and `overrides`, shaped as in `pricing`, when present. An entry in `get_model` SHALL hold these and `provider_name`, `available`, `supported_parameters`, `max_completion_tokens`, `max_prompt_tokens`, `quantization` and `uptime_last_1d`. Neither SHALL hold another field.
 
 #### Scenario: Flex
 - **WHEN** the API gives `tag: "openai/flex"`, `service_tier: "flex"` and prompt `0.0000005`
@@ -540,20 +508,131 @@ Each entry SHALL hold `slug` (the API's `tag`), `service_tier` (`standard` when 
 - **WHEN** the API gives `service_tier: null`
 - **THEN** the entry holds `service_tier` `standard`
 
+#### Scenario: Availability
+- **WHEN** a lookup reads endpoints with status 0, no status and status -2
+- **THEN** `available` is `true`, `true` and `false`
+
 ### Requirement: Endpoints that cannot be read
-When the model is read and its endpoints are not, `get_model` SHALL succeed with the model's fields, `endpoints: null`, `endpoint_count: null` and `endpoints_error` holding the API's message, with the key redacted.
+When a model is known and its endpoints are not read, the tool SHALL succeed with the model's fields, `endpoints: null`, `endpoint_count: null` and `endpoints_error` holding the API's message, with the key redacted. In a search, a failed read SHALL mark that model only.
 
 #### Scenario: Endpoints fail
-- **WHEN** the endpoints request fails after its retries
+- **WHEN** the endpoints request of a lookup fails after its retries
 - **THEN** the result holds the listing `pricing`, `endpoints` `null` and the message
+
+#### Scenario: One model of a page
+- **WHEN** the endpoints request fails for one model of a search page
+- **THEN** that model carries `null` and the message, and the others carry their endpoints
 
 #### Scenario: Unknown model
 - **WHEN** the model request answers 404
 - **THEN** the result is `Model not found: <slug>`, as before
 
 ### Requirement: The two prices are told apart
-The description of `get_model` SHALL say that `pricing` is the model's listing price, which names no endpoint, that `endpoints` lists the cheapest eligible ones with the slug to request each, and that a `flex` endpoint has lower processing priority. The description of `search_models` SHALL say that `get_model` lists prices by endpoint.
+The description of `get_model` SHALL say that `pricing` is the listing price, which names no endpoint, that `endpoints` lists every endpoint with the slug to request it and what it supports, and that one with `available` false cannot be relied on. The description of `search_models` SHALL say that each model lists every available endpoint that matches the search, and which filters are not checked per endpoint: `zero_data_retention` and `min_tool_success_rate`. Both SHALL say that a `flex` endpoint has lower processing priority.
 
 #### Scenario: Descriptions
 - **WHEN** both descriptions are read
 - **THEN** they say the above
+
+### Requirement: Which endpoints a search entry lists
+Each model of a `search_models` page SHALL hold `endpoints`, every available endpoint of the model that matches the search, with no cap, and `endpoint_count`, their number. Endpoints SHALL be read for the models of the page only. A model with no matching endpoint SHALL stay on the page. Available means status 0 or absent.
+
+#### Scenario: What matches
+- **WHEN** a search gives the argument of a row
+- **THEN** an endpoint is listed only when it meets the condition
+
+| Argument | Condition on the endpoint |
+| --- | --- |
+| `supported_parameters` | supports every one |
+| `min_context_length` | context window at least this |
+| the four price bounds | its own price within the bound, bound included; an unpriced endpoint fails |
+| `providers` | its provider name is one of them, letter case ignored |
+| every other argument | none |
+
+#### Scenario: No cap
+- **WHEN** a model on the page has 52 matching endpoints
+- **THEN** `endpoints` holds 52 and `endpoint_count` is 52
+
+#### Scenario: Nothing matches
+- **WHEN** no endpoint of a model on the page matches
+- **THEN** the model is on the page with `endpoints` empty and `endpoint_count` 0, and `total` and `next_offset` are unchanged
+
+#### Scenario: Unavailable
+- **WHEN** an endpoint has status -2
+- **THEN** it is neither listed nor counted
+
+#### Scenario: Order
+- **WHEN** a search returns endpoints
+- **THEN** they ascend by the price of the row, ties by slug, unpriced last
+
+| `sort` | Endpoint order |
+| --- | --- |
+| `input-price-*` | input price |
+| `output-price-*` | output price |
+| `blended-price-*` | blend at `input_per_output` |
+| any other, or none | blend at 3 |
+
+#### Scenario: Page only
+- **WHEN** 300 models match and the page holds 5
+- **THEN** endpoints are requested for those 5 and no other
+
+### Requirement: Endpoints are read once for a run
+A run SHALL request the endpoints of a model at most once after a successful read, whichever tool asks. A failed read SHALL NOT be kept.
+
+#### Scenario: Search then lookup
+- **WHEN** a search lists `a/x` and the model then looks `a/x` up
+- **THEN** the API receives one endpoints request for `a/x`
+
+#### Scenario: Failure
+- **WHEN** an endpoints read fails and a later call needs the same model
+- **THEN** the endpoints are requested again
+
+### Requirement: get_model lists every endpoint
+`get_model` SHALL read `GET /api/v1/models/{author}/{name}/endpoints`. `endpoints` SHALL hold every endpoint the API lists, available or not, with no cap. Available ones SHALL come first. Within each group they SHALL ascend by blended price at 3 input tokens per output token, ties by slug, unpriced last. `endpoint_count` SHALL count them all.
+
+#### Scenario: Every endpoint
+- **WHEN** a model has eight endpoints, one with status -2
+- **THEN** `endpoints` holds eight, the unavailable one last, and `endpoint_count` is 8
+
+#### Scenario: No endpoint
+- **WHEN** the model is a router and the API lists no endpoint
+- **THEN** `endpoints` is empty and `endpoint_count` is 0
+
+### Requirement: Endpoint filtering describes itself
+The description of `search_models` SHALL tell apart the three states of `endpoints`, and the description of each argument SHALL say what it does to them. No description SHALL leave an empty list and an unread one to be read as the same.
+
+#### Scenario: Three states
+- **WHEN** the description of `search_models` is read
+- **THEN** it says the meaning of each row
+
+| `endpoints` | `endpoint_count` | Meaning |
+| --- | --- | --- |
+| entries | their number | every available endpoint that matches the search |
+| `[]` | 0 | the endpoints were read and none matches; the model still matched the search as a model |
+| `null` | `null` | the endpoints could not be read, `endpoints_error` says why; whether one matches is unknown |
+
+#### Scenario: Each argument
+- **WHEN** the schema of `search_models` is read
+- **THEN** the description of each argument of a row says what the row says
+
+| Argument | Its description says |
+| --- | --- |
+| `supported_parameters`, `min_context_length`, `providers` | filters models and each model's endpoints, so a model may show an empty list |
+| the four price bounds | chooses models by listing price and endpoints by their own price, so a model may show an empty list |
+| `zero_data_retention`, `min_tool_success_rate` | filters models only; the endpoints listed are not checked |
+| `sort`, `input_per_output` | orders models by listing price, and the endpoints of each as the order of endpoints states |
+
+#### Scenario: Lookup
+- **WHEN** the description of `get_model` is read
+- **THEN** it says that an empty list means the API lists no endpoint for the model, and that `null` means they could not be read
+
+### Requirement: Tool descriptions say what a result holds
+The `description` of each tool SHALL say, briefly, what the model must know of a result before its first call. It need not list fields whose names explain themselves. The description of `search_models` SHALL NOT send the model to `get_model` for prices or endpoints.
+
+#### Scenario: Search
+- **WHEN** the description of `search_models` is read
+- **THEN** it says that each model lists its endpoints that match the search, that the prices of the model are the listing price, and that an endpoint's prices are the ones a request can get
+
+#### Scenario: Lookup
+- **WHEN** the description of `get_model` is read
+- **THEN** it says that it gives the details of one model, names what it adds over a search entry (description, every benchmark score, the model's supported parameters, and every endpoint with its details), and says that prices and matching endpoints are already in search results
