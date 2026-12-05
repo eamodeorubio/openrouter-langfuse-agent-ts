@@ -272,6 +272,16 @@ describe('topOfSearch, for wrong-answer', () => {
     search({ sort: 'pricing-low-to-high' }, ids),
   ];
 
+  it('skips a batch variant listed first', () => {
+    const calls = first(['a/b:batch', 'c/d', 'e/f']);
+    expect(topOfSearch(success('Use c/d.', calls), sorted).pass).toBe(true);
+    const batch = topOfSearch(success('Use a/b:batch.', calls), sorted);
+    expect(batch.pass).toBe(false);
+    expect(batch.reason).toBe(
+      'The answer does not name the model the search listed first: c/d.',
+    );
+  });
+
   it('passes an answer that names the model the search listed first', () => {
     const result = topOfSearch(
       success('Use a/cheap.', first(['a/cheap', 'b/dear'])),
@@ -311,6 +321,17 @@ describe('topOfSearch, for wrong-answer', () => {
       }),
     },
   ];
+
+  it('takes no batch variant for a tie of the first, though a live one at its prices is', () => {
+    const calls = priced([
+      ['c/d', 1, 4],
+      ['a/b:batch', 1, 4],
+      ['e/f', 1, 4],
+    ]);
+    const batch = topOfSearch(success('Use a/b:batch.', calls), sorted);
+    expect(batch.pass).toBe(false);
+    expect(topOfSearch(success('Use e/f.', calls), sorted).pass).toBe(true);
+  });
 
   it('passes an answer that names a model tied with the first on both prices', () => {
     const calls = priced([

@@ -48,8 +48,10 @@ export const inventedModels: Check = (output) => {
     // Stryker disable next-line ArrayDeclaration: equivalent because a name without a slash is no author
     ...(optionalSnapshot()?.models.map((model) => model.id) ?? []),
   ]);
-  const invented = namedModels(run.answer, known).filter(
-    (slug) => !isGrounded(slug, sources),
+  const named = namedModels(run.answer, known);
+  const namedInAnswer = new Set(named);
+  const invented = named.filter(
+    (slug) => !isGrounded(slug, sources, namedInAnswer),
   );
   return invented.length === 0
     ? pass(

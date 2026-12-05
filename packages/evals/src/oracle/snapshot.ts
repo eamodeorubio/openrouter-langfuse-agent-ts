@@ -36,6 +36,9 @@ export interface Snapshot {
 
 export class SnapshotError extends Error {}
 
+/** Whether a slug names a batch variant, whose price is that of the Batch API and of no live request. */
+export const isBatch = (slug: string): boolean => slug.endsWith(':batch');
+
 /**
  * A per-token price of the API as USD per million tokens, by an exact shift of
  * the decimal point. Null for anything that is not a non-negative decimal

@@ -289,6 +289,60 @@ describe('the queries, for any snapshot', () => {
     );
   });
 
+  const WORKLOAD = {
+    chatsPerDay: 1,
+    inputTokens: 1000,
+    outputTokens: 1000,
+    days: 1,
+  };
+
+  it('of price and budget return what they return without the batch variants', () => {
+    fc.assert(
+      fc.property(snapshot, fc.array(fc.boolean()), (models, batch) => {
+        const mixed = models.map((m, i) =>
+          batch[i] ? { ...m, id: `${m.id}:batch` } : m,
+        );
+        const live = mixed.filter((m) => !m.id.endsWith(':batch'));
+        for (const [name, params] of [
+          ['cheapest-blended', {}],
+          ['cheapest-input', {}],
+          ['within-budget', { workload: WORKLOAD, budget: 0.05 }],
+        ] as const) {
+          expect(runQuery(name, mixed, params)).toEqual(
+            runQuery(name, live, params),
+          );
+        }
+      }),
+    );
+  });
+
+  const cheaper = (suffix: string) => [
+    {
+      ...catalogModel(`t/a:${suffix}`, 1000, true, 0.1, 0.1),
+      scores: { x: 9 },
+    },
+    { ...catalogModel('t/a', 1000, true, 1, 1), scores: { x: 1 } },
+  ];
+
+  it.each([
+    ['cheapest-blended', {}, ['t/a']],
+    ['cheapest-input', {}, ['t/a']],
+    ['within-budget', { workload: WORKLOAD, budget: 1 }, ['t/a']],
+    ['matching', {}, ['t/a', 't/a:batch']],
+    ['top-index', { index: 'x' }, ['t/a:batch']],
+  ])(
+    '%s treats a cheaper batch variant as the spec says',
+    (name, params, ids) => {
+      expect(runQuery(name, cheaper('batch'), params)).toEqual(ids);
+    },
+  );
+
+  it('takes another suffix for any model', () => {
+    expect(runQuery('cheapest-blended', cheaper('tee'), {})).toEqual([
+      't/a:tee',
+    ]);
+  });
+
   it('are listed by name', () => {
     expect(QUERY_NAMES).toEqual([
       'cheapest-blended',

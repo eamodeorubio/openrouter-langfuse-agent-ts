@@ -1,6 +1,7 @@
 import { isObject, parseJson } from '../json.js';
 import { currentSnapshot } from '../oracle/catalog.js';
 import { budgetParams } from '../oracle/queries.js';
+import { isBatch } from '../oracle/snapshot.js';
 import { workloadCost } from '../oracle/workload.js';
 import { endpointRecords, modelResults, pairOf } from './outputs.js';
 import type { ToolCall } from './run.js';
@@ -31,10 +32,10 @@ const serving = (call: ToolCall, required: readonly string[]) => {
 
 /**
  * The models, in lower case, that an endpoint brings within the budget of a
- * `within-budget` query: a model of the snapshot with every required
- * parameter, listed by a lookup or a search with an endpoint that serves them
- * and whose prices fit. The snapshot holds no endpoints, so the tools are
- * trusted for them.
+ * `within-budget` query: a model of the snapshot, no batch variant, with
+ * every required parameter, listed by a lookup or a search with an endpoint
+ * that serves them and whose prices fit. The snapshot holds no endpoints, so
+ * the tools are trusted for them.
  */
 export const withinByEndpoint = (
   calls: readonly ToolCall[],
@@ -43,8 +44,10 @@ export const withinByEndpoint = (
   const { workload, budget, required } = budgetParams(params);
   const capable = new Set(
     currentSnapshot()
-      .models.filter((model) =>
-        required.every((name) => model.supportedParameters.includes(name)),
+      .models.filter(
+        (model) =>
+          !isBatch(model.id) &&
+          required.every((name) => model.supportedParameters.includes(name)),
       )
       .map((model) => model.id.toLowerCase()),
   );

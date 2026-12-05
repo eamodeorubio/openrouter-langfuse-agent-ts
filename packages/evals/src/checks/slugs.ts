@@ -1,3 +1,5 @@
+import { isBatch } from '../oracle/snapshot.js';
+
 /** `author/name`, with an optional `:variant`. The same shape as an OpenRouter model slug. */
 const SLUG =
   /(?<![\w./:~-])([a-z0-9][a-z0-9._-]*)\/([a-z0-9][a-z0-9._~-]*)(?::([a-z0-9][a-z0-9._-]*))?/gi;
@@ -82,12 +84,19 @@ export const authorsOf = (slugs: Iterable<string>): Set<string> =>
 
 /**
  * A slug without a suffix is grounded by the same slug with any suffix. A
- * slug with a suffix needs the same suffix in a source.
+ * slug with a suffix needs the same suffix in a source. A batch variant is a
+ * source for its base slug only when the answer names the variant too, as it
+ * does beside a batch request: a base slug alone is a dropped suffix.
  */
 export const isGrounded = (
   slug: string,
   sources: ReadonlySet<string>,
+  namedInAnswer: ReadonlySet<string>,
 ): boolean => {
   if (sources.has(slug)) return true;
-  return [...sources].some((source) => source.startsWith(`${slug}:`));
+  return [...sources].some(
+    (source) =>
+      source.startsWith(`${slug}:`) &&
+      (!isBatch(source) || namedInAnswer.has(source)),
+  );
 };

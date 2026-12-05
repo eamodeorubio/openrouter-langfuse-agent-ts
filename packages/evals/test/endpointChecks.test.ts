@@ -486,6 +486,55 @@ describe('which endpoints count for a budget', () => {
   });
 });
 
+describe('batch variants in the checks', () => {
+  const tools = meta({
+    oracle: {
+      query: 'within-budget',
+      params: {
+        workload: CHATBOT,
+        budget: 300,
+        supportedParameters: ['tools'],
+      },
+    },
+  });
+  const withBatch = () =>
+    vi.stubEnv(
+      'EVAL_CATALOG',
+      snapshotFile([
+        catalogModel('a/b', 100_000, true, 1, 4),
+        catalogModel('c/d:batch', 100_000, true, 1, 4),
+      ]),
+    );
+  const found = searched('c/d:batch', [1, 4], [endpoint('y', 1, 4)], {
+    required: ['tools'],
+  });
+
+  it('does not take a batch variant for a model within budget, by its price or an endpoint', () => {
+    withBatch();
+    const result = withinBudget(success('Use c/d:batch.', [found]), tools);
+    expect(result.pass).toBe(false);
+    expect(result.reason).toBe(
+      'The answer names no model within the budget: a/b.',
+    );
+  });
+
+  it('fails a base slug when only its batch variant was returned', () => {
+    withBatch();
+    const result = inventedModels(
+      success('`c/d` is cheap.', [found]),
+      meta({}),
+    );
+    expect(result.pass).toBe(false);
+    expect(result.reason).toBe('No source holds: c/d.');
+  });
+
+  it('passes the base slug of a batch request beside the variant', () => {
+    withBatch();
+    const answer = 'Use `c/d:batch`: send "model": "c/d" to the Batch API.';
+    expect(inventedModels(success(answer, [found]), meta({})).pass).toBe(true);
+  });
+});
+
 describe('endpoint slugs a search listed', () => {
   it('counts them as sourced', () => {
     withSnapshot();
