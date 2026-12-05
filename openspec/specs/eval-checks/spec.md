@@ -90,6 +90,17 @@ After a successful lookup, a model named in the answer SHALL appear in the quest
 - **WHEN** a source holds `a/b:free`
 - **THEN** the answer slug `a/b` is grounded and the answer slug `a/b:beta` is not
 
+#### Scenario: A batch suffix
+- **WHEN** the sources and the answer hold the slugs of a row
+- **THEN** the answer slug `a/b` is grounded as the table gives
+
+| Sources hold | Answer names | `a/b` grounded |
+| --- | --- | --- |
+| `a/b:batch` | `a/b` | no |
+| `a/b:batch` | `a/b:batch` and `a/b` | yes |
+| `a/b:batch`, `a/b` | `a/b` | yes |
+| `a/b:batch`, `a/b:free` | `a/b` | yes |
+
 ### Requirement: Asked figures
 A case SHALL name the figures its answer must hold. Each expected figure SHALL come from the run's own tool outputs: the model's own, or an endpoint's listed for it. Input and output price asked together SHALL come from one price pair. A missing or different figure SHALL fail with `wrong-value`. When the output holds no figure for the asked model the run SHALL fail with `wrong-search`.
 
@@ -570,3 +581,18 @@ An endpoint slug that a lookup or a search listed SHALL NOT count as an invented
 #### Scenario: Slug a search listed
 - **WHEN** a search entry lists `openai/flex` and the answer names it
 - **THEN** the run does not carry `invented-data`
+
+### Requirement: Batch variants are no live answer
+An endpoint of a batch variant, a model whose slug ends in `:batch`, SHALL NOT bring a model within a budget. The check of the single search SHALL treat a batch entry as not listed when it looks for the model listed first and its ties.
+
+#### Scenario: Within budget only as batch
+- **WHEN** the only model the answer names within the budget is `a/b:batch`, by its listing price or by an endpoint
+- **THEN** the run carries `bad-recommendation`
+
+#### Scenario: Batch listed first
+- **WHEN** the one search lists `a/b:batch` first and `c/d` second, and the answer names `c/d`
+- **THEN** the run passes the check
+
+#### Scenario: Only the batch entry named
+- **WHEN** that answer names `a/b:batch` and no other model
+- **THEN** the run carries `wrong-answer`
