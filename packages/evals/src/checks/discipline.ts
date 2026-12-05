@@ -4,12 +4,14 @@ import { escapeRegExp } from '../regexp.js';
 import { CaseError, readCase } from './caseSpec.js';
 import { statesPrice } from './figures.js';
 import { readModels } from './modelPrices.js';
+import { listedModels } from './outputs.js';
 import type { ToolCall } from './run.js';
 import { successfulCalls } from './run.js';
 import { authorsOf, beforeNextModel } from './slugs.js';
 import { answered, type Check, fail, judgeable, pass } from './verdict.js';
 
 const GET_MODEL = 'get_model';
+const SEARCH_MODELS = 'search_models';
 
 const slugOf = (call: ToolCall): string | undefined => {
   const args = parseJson(call.arguments);
@@ -18,12 +20,19 @@ const slugOf = (call: ToolCall): string | undefined => {
     : undefined;
 };
 
+const looksUp = (call: ToolCall, slug: string): boolean =>
+  call.name === GET_MODEL && slugOf(call) === slug;
+
+const lists = (call: ToolCall, slug: string): boolean =>
+  call.name === SEARCH_MODELS &&
+  listedModels(call.output).some((model) => model.id === slug);
+
+const finiteRounds = (calls: readonly ToolCall[]): number[] =>
+  calls.map((call) => call.round).filter(Number.isFinite);
+
 /** The rounds of the `get_model` calls for a model, in lower case, among the calls given. */
 const roundsOf = (calls: readonly ToolCall[], slug: string): number[] =>
-  calls
-    .filter((call) => call.name === GET_MODEL && slugOf(call) === slug)
-    .map((call) => call.round)
-    .filter(Number.isFinite);
+  finiteRounds(calls.filter((call) => looksUp(call, slug)));
 
 /** The earliest round in which a successful `get_model` call read the model. */
 const firstRound = (
@@ -61,7 +70,7 @@ export const serialLookups: Check = (output, context) => {
       );
 };
 
-/** no-recovery: the lookup of a misspelled model failed, and no read of the model it meant came in the round of the failure or later. */
+/** no-recovery: the lookup of a misspelled model failed, and no lookup or search that read the model it meant came in the round of the failure or later. */
 export const recovered: Check = (output, context) => {
   const run = answered(output);
   if (!run) return pass('Left to an earlier class.');
@@ -69,9 +78,13 @@ export const recovered: Check = (output, context) => {
   if (!recovery) return pass('No recovery declared.');
   const misspelled = recovery.misspelled.toLowerCase();
   const correction = recovery.correction.toLowerCase();
-  const reads = roundsOf(successfulCalls(run), correction);
+  const reads = finiteRounds(
+    successfulCalls(run).filter(
+      (call) => looksUp(call, correction) || lists(call, correction),
+    ),
+  );
   if (reads.length === 0) {
-    return fail(`No successful get_model call read ${recovery.correction}.`);
+    return fail(`No successful lookup or search read ${recovery.correction}.`);
   }
   const lost = roundsOf(
     run.toolCalls.filter((call) => call.failed),

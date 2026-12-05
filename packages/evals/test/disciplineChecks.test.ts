@@ -235,13 +235,37 @@ describe('recovered, for no-recovery', () => {
       typo,
     );
     expect(result.pass).toBe(false);
-    expect(result.reason).toBe('No successful get_model call read a/b.');
+    expect(result.reason).toBe('No successful lookup or search read a/b.');
   });
 
-  it('fails a run that found the correction only with a search', () => {
-    expect(
-      recovered(success('x', [lost, search(2, ['a/b'])], ask), typo).pass,
-    ).toBe(false);
+  it.each([1, 2])(
+    'passes a run that found the correction with a search in round %i, the lookup failing in round 1',
+    (round) => {
+      const result = recovered(
+        success('x', [lost, search(round, ['c/d', 'A/B'])], ask),
+        typo,
+      );
+      expect(result.pass).toBe(true);
+      expect(result.reason).toBe(
+        'a/b was read after the failed lookup of a/bb.',
+      );
+    },
+  );
+
+  it.each([
+    [
+      'lists only a variant and a longer slug',
+      search(2, ['a/b:batch', 'a/b-2']),
+    ],
+    ['lists nothing', search(2, [])],
+    ['failed', { ...search(2, ['a/b']), failed: true }],
+    ['came before the failed lookup', search(0, ['a/b'])],
+    [
+      'is another tool with the same output',
+      { ...search(2, ['a/b']), name: 'calculate' },
+    ],
+  ])('fails a run whose only search %s', (_, found) => {
+    expect(recovered(success('x', [lost, found], ask), typo).pass).toBe(false);
   });
 
   it('fails a run that read the correction before the failed lookup', () => {
@@ -266,18 +290,24 @@ describe('recovered, for no-recovery', () => {
 
   it('passes exactly when the latest read of the correction is not before the earliest failed lookup', () => {
     const round = fc.integer({ min: 1, max: 6 });
+    const aRead = fc.record({ round, bySearch: fc.boolean() });
     fc.assert(
       fc.property(
-        fc.array(round, { minLength: 1, maxLength: 4 }),
+        fc.array(aRead, { minLength: 1, maxLength: 4 }),
         fc.array(round, { minLength: 1, maxLength: 4 }),
         (reads, lostRounds) => {
           const calls = [
             ...lostRounds.map((r) => read('a/bb', r, true)),
-            ...reads.map((r) => read('a/b', r)),
+            ...reads.map((one) =>
+              one.bySearch
+                ? search(one.round, ['a/b'])
+                : read('a/b', one.round),
+            ),
           ];
           const result = recovered(success('x', calls, ask), typo);
           expect(result.pass).toBe(
-            Math.max(...reads) >= Math.min(...lostRounds),
+            Math.max(...reads.map((one) => one.round)) >=
+              Math.min(...lostRounds),
           );
         },
       ),
@@ -290,7 +320,7 @@ describe('recovered, for no-recovery', () => {
     expect(result.reason).toBe('a/b was read, with no failed lookup of a/bb.');
   });
 
-  it('does not take a search for a read of the correction, or a successful lookup for a failed one', () => {
+  it('takes no output of a search that holds no list, and no successful lookup for a failed one', () => {
     const searched = { ...read('a/b', 2), name: 'search_models' };
     expect(recovered(success('x', [lost, searched], ask), typo).pass).toBe(
       false,
