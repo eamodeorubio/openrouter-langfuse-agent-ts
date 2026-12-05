@@ -42,7 +42,7 @@ describe('a question answered from one search', () => {
     const [first] = models;
     // The SDK escapes the colon of a variant.
     api.replyGet(
-      `/models/${first?.id.replace(':', '%3A')}/endpoints`,
+      `/models/${first?.id.replaceAll(':', '%3A')}/endpoints`,
       200,
       recordedEndpoints,
     );
