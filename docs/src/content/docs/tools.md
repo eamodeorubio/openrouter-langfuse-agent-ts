@@ -41,6 +41,20 @@ The system instructions ask the model to read a model's endpoints, from a search
 
 Know what that costs you. A pinned request cannot fall back to another provider when the pinned one fails. A slug with no suffix, such as `amazon-bedrock`, also matches the other variants and regions of that provider, whose prices may differ; a longer slug, such as `amazon-bedrock/eu-west-1`, narrows the choice. A search entry has no field for quantization, and a cheap endpoint may serve a compressed version of the model, so ask for a lookup of the model when that matters.
 
+### Batch variants
+
+Some slugs end in `:batch`, such as `anthropic/claude-sonnet-5.5:batch`. Each is a batch variant of a model, and its price is real only for work sent through OpenRouter's [Batch API](https://openrouter.ai/docs/batch-quickstart.md). You hand over a set of requests and collect the answers later. Most batches finish within 24 hours, some providers take a few days, and nothing streams. On 5 December 2026 the catalog held 90 such variants among 464 entries, and several of them ranked among the cheapest.
+
+They arrive in search results beside everything else, and their endpoints may call themselves `standard`. Only the suffix gives them away, so the instructions explain it to the answering model. The model should keep the suffix on the slug, never offer a batch price as the price of a live request, and leave batch out of a recommendation for anyone who is waiting for the reply. If you say your work can wait, the model may offer the variant beside a live price; if you say nothing, it should treat the work as live and recommend no batch variant. Whenever it states a batch price, offered or asked about, it should say so and show where to send the work:
+
+```text
+POST https://openrouter.ai/api/v1/batches
+```
+
+The body names the model without the suffix, as `"model": "anthropic/claude-sonnet-5.5"`. It carries your requests in a list. To pin an endpoint, put `"provider": {"only": ["<slug>"]}` beside `"model"`, outside that list; a `provider` field inside a single request pins nothing. OpenRouter's documentation speaks of provider slugs there, and not every endpoint slug has been tried.
+
+These are instructions to a model, and a model can miss them. When an answer quotes a price that looks too good, check the slug for the suffix. A model can also drop the suffix, so compare the figure with the model's page on OpenRouter, or ask for a lookup of the slug without `:batch`.
+
 ## Watching it work
 
 The tool sends your question, reads the model's request for lookups, runs them, sends the results back and reads the next response. It repeats that until a response holds no further request. Each pass is a round. The text of every round goes to stdout as it arrives, with a newline between rounds when the text does not already end in one. The instructions ask the model not to talk before a lookup, but a model may add a remark anyway, and you will see it.

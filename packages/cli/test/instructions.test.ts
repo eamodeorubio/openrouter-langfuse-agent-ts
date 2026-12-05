@@ -39,6 +39,52 @@ describe('the system message', () => {
     expect(INSTRUCTIONS).toMatch(/input for a long prompt/);
   });
 
+  it.each([
+    ['what a batch variant is', 'slug ends in `:batch` is a batch variant'],
+    [
+      'where its prices apply',
+      'prices apply only to requests sent through the Batch API',
+    ],
+    [
+      'when it answers',
+      'answers later, usually within 24 hours and with some providers within a few days, and does not stream',
+    ],
+    [
+      'that its endpoints are batch endpoints, whatever they say',
+      'All its endpoints are batch endpoints, whatever tier they show, `standard` included',
+    ],
+    ['to keep the suffix', 'Write the slug of a batch variant with its suffix'],
+    [
+      'not to pass its price off',
+      'Never state its price as the price of another model or of a live request',
+    ],
+    [
+      'not to recommend it to a user who waits',
+      'do not recommend it where someone waits for the answer',
+    ],
+    [
+      'when to offer it',
+      'When the user says the work can wait, you may offer a batch variant beside the price of a live request',
+    ],
+    ['not to recommend it otherwise', 'Otherwise, do not recommend one'],
+    [
+      'to name the price whenever it states one',
+      'Whenever you state the price of a batch variant, say that it is a batch price',
+    ],
+    ['the address of a batch', 'POST https://openrouter.ai/api/v1/batches'],
+    ['the model of a batch', '"model" set to the slug without the suffix'],
+    [
+      'how to pin an endpoint of a batch',
+      'to pin an endpoint, "provider": {"only": ["<slug>"]} beside "model"',
+    ],
+    [
+      'that this replaces the request of a live endpoint',
+      'and show its request in place of the request of a live endpoint',
+    ],
+  ])('tells the model %s', (_what, words) => {
+    expect(INSTRUCTIONS).toContain(words);
+  });
+
   // The evals treat the text before the first blank line as public.
   it('opens with the role alone, and keeps every rule after a blank line', () => {
     const [role, rules] = INSTRUCTIONS.split('\n\n');
