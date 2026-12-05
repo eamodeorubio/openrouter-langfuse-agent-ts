@@ -29,7 +29,7 @@ const NUMBERS: [name: string, valid: number, invalid: number][] = [
   ['min_intelligence_index', 40, -1],
   ['min_tool_success_rate', 0.9, 1.5],
   ['max_age_days', 30, -1],
-  ['limit', 5, 51],
+  ['limit', 5, 11],
   ['offset', 20, -1],
 ];
 
@@ -45,7 +45,7 @@ const PHRASES: Record<string, string> = {
   min_intelligence_index: 'a score, 0 or more',
   min_tool_success_rate: 'a rate from 0 to 1',
   max_age_days: 'a whole number of days, 0 or more',
-  limit: 'a whole number from 1 to 50',
+  limit: 'a whole number from 1 to 10',
   offset: 'a whole number, 0 or more',
 };
 
@@ -125,7 +125,7 @@ describe('search_models numbers sent as text', () => {
     'tells the model what limit %j was and what to send',
     async (value, got) => {
       expect(await messageOf({ limit: value })).toBe(
-        `Invalid arguments. limit: must be a whole number from 1 to 50; ${got}`,
+        `Invalid arguments. limit: must be a whole number from 1 to 10; ${got}`,
       );
     },
   );
@@ -141,7 +141,7 @@ describe('search_models numbers sent as text', () => {
     ['min_tool_success_rate', 1],
     ['max_age_days', 0],
     ['limit', 1],
-    ['limit', 50],
+    ['limit', 10],
     ['offset', 0],
   ])(
     'takes the bound itself: %s of %s, as a number and as text',
@@ -211,7 +211,7 @@ describe('search_models numbers sent as text', () => {
   it('reads the text of a whole number as that number, in a page', () => {
     fc.assert(
       fc.property(
-        fc.integer({ min: 1, max: 50 }),
+        fc.integer({ min: 1, max: 10 }),
         fc.integer({ min: 0, max: 10_000 }),
         (limit, offset) => {
           const parsed = parse({
@@ -239,7 +239,7 @@ describe('search_models numbers sent as text', () => {
 
   it('still reads null as absent', () => {
     expect(parse({ limit: null, min_prompt_price: null }).data).toEqual({
-      limit: 10,
+      limit: 5,
       offset: 0,
     });
   });

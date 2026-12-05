@@ -145,7 +145,7 @@ describe('the tools the agent offers', () => {
 
   it('tell the model the default page, since the schema cannot carry a default through null', () => {
     const { properties } = schemaOf('search_models').function.parameters;
-    expect(properties.limit?.description).toMatch(/default is 10/);
+    expect(properties.limit?.description).toMatch(/default is 5/);
     expect(properties.offset?.description).toMatch(/default is 0/);
   });
 

@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { createClient } from '../src/client.js';
 import { nextOffset, searchModels } from '../src/tools/searchModels.js';
+import { serveNoEndpoints } from './endpointFixtures.js';
 import { recordedModelsList } from './fixtures.js';
 import { serveUnfiltered } from './unfilteredList.js';
 
@@ -39,7 +40,7 @@ afterEach(() => nock.cleanAll());
 
 describe('search_models arguments', () => {
   it('accepts no argument at all and fills in the page', () => {
-    expect(parse({}).data).toMatchObject({ limit: 10, offset: 0 });
+    expect(parse({}).data).toMatchObject({ limit: 5, offset: 0 });
   });
 
   it.each([
@@ -59,16 +60,16 @@ describe('search_models arguments', () => {
     [{ min_tool_success_rate: 0.9 }],
     [{ max_age_days: 0 }],
     [{ zero_data_retention: true }],
-    [{ limit: 50, offset: 100 }],
+    [{ limit: 10, offset: 100 }],
   ])('accepts %j', (args) => {
     expect(parse(args).success).toBe(true);
   });
 
   it.each([
     [{ limit: 1 }, true],
-    [{ limit: 50 }, true],
+    [{ limit: 10 }, true],
     [{ limit: 0 }, false],
-    [{ limit: 51 }, false],
+    [{ limit: 11 }, false],
     [{ limit: 2.5 }, false],
     [{ limit: 'ten' }, false],
     [{ offset: -1 }, false],
@@ -113,7 +114,7 @@ describe('search_models arguments', () => {
     const allNull = Object.fromEntries(
       Object.keys(searchModels.parameters.shape).map((key) => [key, null]),
     );
-    expect(parse(allNull).data).toEqual({ limit: 10, offset: 0 });
+    expect(parse(allNull).data).toEqual({ limit: 5, offset: 0 });
   });
 
   it('still refuses a wrong type, null aside', () => {
@@ -130,8 +131,8 @@ describe('search_models arguments', () => {
 });
 
 describe('search_models request', () => {
-  it('sends the defaults: a page of 10 from the start', async () => {
-    expect(await queryFor({})).toMatchObject({ limit: '10', offset: '0' });
+  it('sends the defaults: a page of 5 from the start', async () => {
+    expect(await queryFor({})).toMatchObject({ limit: '5', offset: '0' });
   });
 
   it.each([
@@ -243,6 +244,7 @@ describe('search_models result', () => {
   });
 
   it('holds exactly the listed fields of each model and no description', async () => {
+    serveNoEndpoints();
     const page = await resultFor(recordedModelsList);
     for (const model of page.models) {
       expect(Object.keys(model).sort()).toEqual(
@@ -258,6 +260,8 @@ describe('search_models result', () => {
           'supports_reasoning',
           'intelligence_index',
           'created',
+          'endpoints',
+          'endpoint_count',
         ].sort(),
       );
     }

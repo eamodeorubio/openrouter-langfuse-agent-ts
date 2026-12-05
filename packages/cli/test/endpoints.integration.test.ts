@@ -13,10 +13,7 @@ import {
   usageChunk,
 } from './fixtures.js';
 
-const LOOKUP = {
-  slug: 'openai/gpt-oss-20b',
-  supported_parameters: ['tools'],
-};
+const LOOKUP = { slug: 'openai/gpt-oss-20b' };
 
 describe('a question about the price of one model', () => {
   let api: FakeApi;
@@ -31,7 +28,7 @@ describe('a question about the price of one model', () => {
     await rm(emptyDir, { recursive: true, force: true });
   });
 
-  it('sends the model the cheapest endpoints that support what it needs, each with the slug to request it', async () => {
+  it('sends the model every endpoint, each with the slug to request it and what it supports', async () => {
     api.reply(
       200,
       toolRound([
@@ -63,24 +60,19 @@ describe('a question about the price of one model', () => {
     const [, second] = api.sent.filter((sent) => sent.method === 'POST');
     const message = second?.body.messages?.find((m) => m.role === 'tool');
     const result = JSON.parse(String(message?.content));
-    expect(
-      result.endpoints.map((endpoint: { slug: string }) => endpoint.slug),
-    ).toEqual([
-      'darkbloom/fp4',
-      'akashml/fp4',
-      'coreweave/fp4',
-      'deepinfra/bf16',
-      'parasail/fp4',
-    ]);
-    expect(result.endpoints[0]).toEqual({
+    expect(result.endpoint_count).toBe(11);
+    expect(result.endpoints).toHaveLength(11);
+    expect(result.endpoints.at(-1).available).toBe(false);
+    expect(result.endpoints[0]).toMatchObject({
       slug: 'darkbloom/fp4',
       service_tier: 'standard',
       prompt_price: 0.017,
       completion_price: 0.085,
       context_length: 131072,
+      available: true,
+      quantization: 'fp4',
     });
-    // Eleven endpoints: one is not available and one lacks tools.
-    expect(result.endpoint_count).toBe(9);
+    expect(result.endpoints[0].supported_parameters).toContain('tools');
     expect(result.pricing.prompt).toBe(0.018);
   });
 });

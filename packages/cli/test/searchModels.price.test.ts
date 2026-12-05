@@ -7,6 +7,7 @@ import { DEFAULT_MIX } from '../src/tools/priceSort.js';
 import { callTool, functionTools, TOOLS } from '../src/tools/registry.js';
 import { SORTS, searchModels } from '../src/tools/searchModels.js';
 import type { ToolContext } from '../src/tools/types.js';
+import { serveNoEndpoints } from './endpointFixtures.js';
 import { recordedModelsList } from './fixtures.js';
 import { serveUnfiltered } from './unfilteredList.js';
 
@@ -80,6 +81,7 @@ const pageOf = (result: Awaited<ReturnType<typeof call>>) => {
 
 /** Answers every request to the list endpoint with the page, and records the queries it saw. The unfiltered list holds the same models, and its reads are not recorded. */
 const serve = (body: { data: object[] }, times = 1) => {
+  serveNoEndpoints();
   serveUnfiltered(body.data);
   const seen: Record<string, string>[] = [];
   nock(HOST)
@@ -214,7 +216,7 @@ describe('search_models price sorts', () => {
     serve(apiPage(many, null));
     const value = pageOf(
       await call(
-        { sort: 'input-price-low-to-high', paid_only: true, limit: 50 },
+        { sort: 'input-price-low-to-high', paid_only: true, limit: 10 },
         newContext(),
       ),
     );
@@ -230,7 +232,7 @@ describe('search_models price sorts', () => {
           'output-price-high-to-low',
           'blended-price-low-to-high',
         ),
-        fc.integer({ min: 1, max: 50 }),
+        fc.integer({ min: 1, max: 10 }),
         async (sort, limit) => {
           nock.cleanAll();
           serve(apiPage(CATALOG, null));
@@ -421,7 +423,7 @@ describe('search_models price sorts and the cache', () => {
     await call({ sort: 'newest' }, context);
     await call({ sort: 'newest' }, context);
     expect(seen).toHaveLength(2);
-    expect(seen[0]).toMatchObject({ sort: 'newest', limit: '10' });
+    expect(seen[0]).toMatchObject({ sort: 'newest', limit: '5' });
   });
 
   it('still works without a cache, fetching on every call', async () => {
@@ -630,7 +632,7 @@ describe('search_models schema offered to the model', () => {
   );
 
   it('gives the range, the default and the way on for limit and offset', () => {
-    expect(description('limit')).toMatch(/1 to 50.*default is 10/);
+    expect(description('limit')).toMatch(/1 to 10.*default is 5/);
     expect(description('offset')).toMatch(/default is 0.*next_offset/);
   });
 

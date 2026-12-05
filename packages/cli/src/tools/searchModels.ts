@@ -20,11 +20,12 @@ import {
   PRICE_SORTS,
   rankByPrice,
 } from './priceSort.js';
+import { withEndpoints } from './searchEndpoints.js';
 import { isoDate } from './shape.js';
 import { requestOptions, type Tool, type ToolContext } from './types.js';
 
-const MAX_LIMIT = 50;
-const DEFAULT_LIMIT = 10;
+const MAX_LIMIT = 10;
+const DEFAULT_LIMIT = 5;
 
 // The values of the API's `category` filter, as its reference lists it.
 const CATEGORIES = [
@@ -98,12 +99,20 @@ const PAID_ONLY_ADVICE =
   'Use paid_only only when the user asks for a paid model; when the question does not ask for one, a free model is a valid answer, so leave it out.';
 
 const SORT_DESCRIPTION = [
-  'How to order the results.',
+  'How to order the results. Models are ordered by their listing price in a price sort. The endpoints of each model come cheapest first: by input price in an input-price sort, by output price in an output-price sort, and by the blend in a blended sort or any other.',
   'Orders the API applies: most-popular, top-weekly, newest (creation date), context-high-to-low, throughput-high-to-low, latency-low-to-high, design-arena-elo-high-to-low. Models without a score come last.',
   INDEX_SORTS_LEGEND,
   'Orders this tool applies over every match: input-price-low-to-high and input-price-high-to-low (by input price), output-price-low-to-high and output-price-high-to-low (by output price), blended-price-low-to-high and blended-price-high-to-low (input and output weighted by input_per_output). Prices are USD per million tokens. A free model has price 0 and comes first in a low-to-high order. A model with no price comes last. Equal prices come in id order.',
   `For the cheapest model by one price the user names, sort by it and set limit to 1. ${PAID_ONLY_ADVICE} When the user states no usage, use blended-price-low-to-high or blended-price-high-to-low; the default mix is ${DEFAULT_MIX}.`,
 ].join(' ');
+
+/** What an argument does to the endpoints of each model: said in the same words by every argument that does it. */
+const FILTERS_ENDPOINTS =
+  'Filters the models, and also the endpoints of each, so a model may show an empty endpoints list.';
+const BOUNDS_ENDPOINTS =
+  'Chooses models by listing price, and the endpoints of each by their own price, so a model may show an empty endpoints list.';
+const MODELS_ONLY =
+  'Filters the models only: the endpoints listed are not checked for it.';
 
 const parameters = z
   .object({
@@ -121,7 +130,7 @@ const parameters = z
     ),
     input_per_output: optional(
       inputPerOutput,
-      `Input tokens for each output token, above 0, default ${DEFAULT_MIX}. Only for ${BLENDED_SORTS.join(' and ')}; with any other sort the call fails. Use the ratio the user states. ${NUMERIC_NOTE}`,
+      `Input tokens for each output token, above 0, default ${DEFAULT_MIX}. Only for ${BLENDED_SORTS.join(' and ')}; with any other sort the call fails. Weighs the listing price that orders the models, and the blend that orders the endpoints of each. Use the ratio the user states. ${NUMERIC_NOTE}`,
     ),
     paid_only: optional(
       flag,
@@ -137,41 +146,44 @@ const parameters = z
     ),
     supported_parameters: optional(
       words,
-      'Request parameters the model must support, such as `tools`, `reasoning`, `response_format`.',
+      `Request parameters the model must support, such as \`tools\`, \`reasoning\`, \`response_format\`. ${FILTERS_ENDPOINTS}`,
     ),
     min_context_length: optional(
       numeric('a whole number of tokens, 1 or more', (n) => whole(n) && n >= 1),
-      `Smallest context window, in tokens, 1 or more. ${NUMERIC_NOTE}`,
+      `Smallest context window, in tokens, 1 or more. ${FILTERS_ENDPOINTS} ${NUMERIC_NOTE}`,
     ),
     min_prompt_price: optional(
       price,
-      `Keep models whose input price is at least this many USD per million tokens, the input price, bound included. A free model has price 0, so a minimum of 0 keeps it. A model with no price fails it. Applies before any sort. ${NUMERIC_NOTE}`,
+      `Keep models whose input price is at least this many USD per million tokens, the input price, bound included. A free model has price 0, so a minimum of 0 keeps it. A model with no price fails it. Applies before any sort. ${BOUNDS_ENDPOINTS} ${NUMERIC_NOTE}`,
     ),
     max_prompt_price: optional(
       price,
-      `Keep models whose input price is at most this many USD per million tokens, the input price, bound included. A free model has price 0, so it passes any maximum. A model with no price fails it. Applies before any sort. ${NUMERIC_NOTE}`,
+      `Keep models whose input price is at most this many USD per million tokens, the input price, bound included. A free model has price 0, so it passes any maximum. A model with no price fails it. Applies before any sort. ${BOUNDS_ENDPOINTS} ${NUMERIC_NOTE}`,
     ),
     min_completion_price: optional(
       price,
-      `Keep models whose output price is at least this many USD per million tokens, the output price, bound included. A free model has price 0, so a minimum of 0 keeps it. A model with no price fails it. Applies before any sort. ${NUMERIC_NOTE}`,
+      `Keep models whose output price is at least this many USD per million tokens, the output price, bound included. A free model has price 0, so a minimum of 0 keeps it. A model with no price fails it. Applies before any sort. ${BOUNDS_ENDPOINTS} ${NUMERIC_NOTE}`,
     ),
     max_completion_price: optional(
       price,
-      `Keep models whose output price is at most this many USD per million tokens, the output price, bound included. A free model has price 0, so it passes any maximum. A model with no price fails it. Applies before any sort. ${NUMERIC_NOTE}`,
+      `Keep models whose output price is at most this many USD per million tokens, the output price, bound included. A free model has price 0, so it passes any maximum. A model with no price fails it. Applies before any sort. ${BOUNDS_ENDPOINTS} ${NUMERIC_NOTE}`,
     ),
     architecture: optional(
       z.string().min(1),
       'Model family, such as `GPT`, `Claude`, `Gemini`, `Llama`.',
     ),
     authors: optional(words, 'Author slugs, such as `openai` or `anthropic`.'),
-    providers: optional(words, 'Names of hosting providers.'),
+    providers: optional(
+      words,
+      `Names of hosting providers. ${FILTERS_ENDPOINTS}`,
+    ),
     min_intelligence_index: optional(
       score,
       `Lowest Artificial Analysis intelligence index. ${NUMERIC_NOTE}`,
     ),
     min_tool_success_rate: optional(
       numeric('a rate from 0 to 1', (n) => n >= 0 && n <= 1),
-      `Lowest tool-calling success rate, from 0 to 1. ${NUMERIC_NOTE}`,
+      `Lowest tool-calling success rate, from 0 to 1. ${MODELS_ONLY} ${NUMERIC_NOTE}`,
     ),
     max_age_days: optional(
       numeric('a whole number of days, 0 or more', (n) => whole(n) && n >= 0),
@@ -179,7 +191,7 @@ const parameters = z
     ),
     zero_data_retention: optional(
       flag,
-      `${FLAG_NOTE} true: only models with zero-data-retention endpoints. false or absent: no filter.`,
+      `${FLAG_NOTE} true: only models with zero-data-retention endpoints. false or absent: no filter. ${MODELS_ONLY}`,
     ),
     limit: optionalWith(
       numeric(
@@ -350,19 +362,29 @@ const apiPage = (args: Args, sort: ApiSort | undefined, context: ToolContext) =>
       }),
   );
 
+/** One page of models, by the route its arguments need. */
+const pageOfModels = (args: Args, context: ToolContext) => {
+  const sort = isPriceSort(args.sort) ? undefined : args.sort;
+  if (isPriceSort(args.sort) || hasPriceBound(args)) {
+    return everyMatch(args, sort, context);
+  }
+  if (args.category !== undefined) {
+    return categorySearch(args, sort, context);
+  }
+  return apiPage(args, sort, context);
+};
+
 export const searchModels: Tool<typeof parameters> = {
   name: 'search_models',
   description:
-    'Search the OpenRouter catalog with filters and a sort order. Returns one page of compact entries: id, context length, prices in USD per million tokens, modalities, reasoning support and the intelligence index, with the score of an index sort beside it. Price sorts, price bounds and paid_only are applied by this tool over every match, so the first row of a price sort is the cheapest by that price. prompt_price and completion_price are the listing price: what OpenRouter lists for the model with no filter, whatever the filters of the search. It names no endpoint, endpoints of the model may cost more or less, and price sorts and bounds use it. Use get_model for the details of one entry: it lists prices by endpoint.',
+    'Search the OpenRouter catalog with filters and a sort order. Returns one page of models: id, context length, prices in USD per million tokens, modalities, reasoning support, the intelligence index with the score of an index sort beside it, and the endpoints of each model that match the search: every available one, with the slug to request it, its service tier, prices and context window. prompt_price and completion_price of a model are its listing price: what OpenRouter lists for the model with no filter, whatever the filters of the search. It names no endpoint, endpoints of the model may cost more or less, and price sorts and bounds use it. The prices of an endpoint are the ones a request to it can get. A flex endpoint has lower processing priority. endpoints [] with endpoint_count 0: the endpoints were read and none matches, though the model matched the search as a model. endpoints null with endpoint_count null: they could not be read, endpoints_error says why, and whether one matches is unknown. zero_data_retention and min_tool_success_rate are not checked for each endpoint. Price sorts, price bounds and paid_only are applied by this tool over every match, so the first row of a price sort is the cheapest by that listing price.',
   parameters,
-  run(args, context) {
-    const sort = isPriceSort(args.sort) ? undefined : args.sort;
-    if (isPriceSort(args.sort) || hasPriceBound(args)) {
-      return everyMatch(args, sort, context);
+  async run(args, context) {
+    const page = await pageOfModels(args, context);
+    if (!page.ok) {
+      return page;
     }
-    if (args.category !== undefined) {
-      return categorySearch(args, sort, context);
-    }
-    return apiPage(args, sort, context);
+    const models = await withEndpoints(context, page.value.models, args);
+    return { ok: true, value: { ...page.value, models } };
   },
 };
