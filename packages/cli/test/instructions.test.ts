@@ -39,6 +39,16 @@ describe('the system message', () => {
     expect(INSTRUCTIONS).toMatch(/input for a long prompt/);
   });
 
+  // The evals treat the text before the first blank line as public.
+  it('opens with the role alone, and keeps every rule after a blank line', () => {
+    const [role, rules] = INSTRUCTIONS.split('\n\n');
+    expect(role).toMatch(/^You are an assistant/);
+    expect(role).not.toContain('\n');
+    // A rule added to this paragraph would go unchecked: extending it is a decision.
+    expect(role).toMatch(/not the best model at any price\.$/);
+    expect(rules).toMatch(/^Rules:\n- /);
+  });
+
   it('names no catalog tool, so it stays true whichever of them are offered', () => {
     expect(INSTRUCTIONS).not.toMatch(/get_model|search_models/);
   });
