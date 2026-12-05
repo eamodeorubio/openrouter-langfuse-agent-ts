@@ -54,10 +54,16 @@ const lookup = (
   failed,
 });
 
-const search = (id: string, prompt: number, completion: number): Call => ({
+/** A search that listed one model, with the endpoints of its entry. */
+const searched = (
+  id: string,
+  [prompt, completion]: [number, number],
+  endpoints: object[] | null | undefined,
+  { required, failed = false }: { required?: unknown; failed?: boolean } = {},
+): Call => ({
   round: 1,
   name: 'search_models',
-  arguments: '{}',
+  arguments: JSON.stringify({ supported_parameters: required }),
   output: JSON.stringify({
     models: [
       {
@@ -65,11 +71,15 @@ const search = (id: string, prompt: number, completion: number): Call => ({
         context_length: 131072,
         prompt_price: prompt,
         completion_price: completion,
+        endpoints,
       },
     ],
   }),
-  failed: false,
+  failed,
 });
+
+const search = (id: string, prompt: number, completion: number): Call =>
+  searched(id, [prompt, completion], undefined);
 
 const success = (answer: string, toolCalls: Call[], question = 'q') => ({
   question,
@@ -192,6 +202,43 @@ describe('asked figures with endpoints', () => {
   });
 });
 
+describe('asked figures with the endpoints of a search', () => {
+  const prices = meta({
+    askedModel: 'a/b',
+    askedFigures: ['inputPrice', 'outputPrice'],
+  });
+  const calls = [
+    searched('a/b', [0.17, 0.36], [endpoint('x/fp4', 0.017, 0.085, 65536)]),
+  ];
+  const judge = (answer: string, spec = prices) =>
+    askedFigures(success(answer, calls), spec);
+
+  it('passes the pair of an endpoint, with no lookup', () => {
+    expect(judge('$0.017 in, $0.085 out').pass).toBe(true);
+    expect(judge('$0.17 in, $0.36 out').pass).toBe(true);
+  });
+
+  it('fails a pair mixed from the entry and its endpoint', () => {
+    expect(judge('$0.17 in, $0.085 out').pass).toBe(false);
+  });
+
+  it('passes the context window of an endpoint', () => {
+    const context = meta({
+      askedModel: 'a/b',
+      askedFigures: ['contextLength'],
+    });
+    expect(judge('65,536 tokens', context).pass).toBe(true);
+  });
+
+  it('passes a workload cost at an endpoint of a search', () => {
+    withSnapshot();
+    const found = [searched('a/b', [1, 4], [endpoint('y', 0.5, 2)])];
+    const cost = monthlyCost(CHATBOT, 0.5, 2).toFixed(2);
+    const run = success(`$${cost}`, found, 'a/b?');
+    expect(workloadCost(run, meta({ workload: CHATBOT })).pass).toBe(true);
+  });
+});
+
 describe('workload cost with endpoints', () => {
   // 90M input and 24M output tokens a month.
   const spec = meta({ workload: CHATBOT });
@@ -262,14 +309,16 @@ describe('workload cost with endpoints', () => {
       fc.property(
         fc.array(fc.tuple(price, price), { minLength: 1, maxLength: 5 }),
         fc.nat(),
-        (pairs, pick) => {
+        fc.boolean(),
+        (pairs, pick, bySearch) => {
           const listed = pairs.map(([i, o], at) => endpoint(`p${at}`, i, o));
           const [input, output] = pairs[pick % pairs.length] as [
             number,
             number,
           ];
           const cost = monthlyCost(CHATBOT, input, output);
-          const calls = [lookup('a/b', [1, 4], listed)];
+          const place = bySearch ? searched : lookup;
+          const calls = [place('a/b', [1, 4], listed)];
           expect(judge(`$${cost.toFixed(6)}`, calls, 'a/b?').pass).toBe(true);
         },
       ),
@@ -344,6 +393,105 @@ describe('within budget with endpoints', () => {
     withSnapshot();
     const run = success('Use c/d.', [cd(['tools'])], 'Is c/d affordable?');
     expect(withinBudget(run, tools).pass).toBe(false);
+  });
+});
+
+describe('which endpoints count for a budget', () => {
+  const tools = meta({
+    oracle: {
+      query: 'within-budget',
+      params: {
+        workload: CHATBOT,
+        budget: 300,
+        supportedParameters: ['tools'],
+      },
+    },
+  });
+  const cheap = endpoint('y', 1, 4);
+  const stating = (parameters: string[], available = true) => ({
+    ...cheap,
+    supported_parameters: parameters,
+    available,
+  });
+  const inSearch = (required?: string[], failed = false) =>
+    searched('c/d', [10, 40], [cheap], { required, failed });
+  const inLookup = (listed: Endpoint, required?: string[]) =>
+    lookup('c/d', [10, 40], [listed], { required });
+  // A second result, so that a run whose other call failed is still judged.
+  const judge = (call: Call, answer = 'Use c/d.') => {
+    withSnapshot();
+    const calls = [lookup('a/b', [1, 4], []), call];
+    return withinBudget(success(answer, calls), tools).pass;
+  };
+
+  it.each<[string, Call, boolean]>([
+    ['in a search that required it', inSearch(['tools']), true],
+    ['in a search that required nothing', inSearch(), false],
+    ['in a lookup, supporting it', inLookup(stating(['seed', 'tools'])), true],
+    ['in a lookup, lacking it', inLookup(stating(['seed'])), false],
+    [
+      'in a lookup, lacking it, whatever the call sent',
+      inLookup(stating([]), ['tools']),
+      false,
+    ],
+    ['in a lookup, unavailable', inLookup(stating(['tools'], false)), false],
+    [
+      'unavailable and stating no parameters',
+      inLookup({ ...cheap, available: false } as Endpoint, ['tools']),
+      false,
+    ],
+    ['saved with neither field, required', inLookup(cheap, ['tools']), true],
+    ['saved with neither field, not required', inLookup(cheap), false],
+    ['in a failed search', inSearch(['tools'], true), false],
+  ])('judges an endpoint %s', (_, call, counts) => {
+    expect(judge(call)).toBe(counts);
+  });
+
+  it('does not count an endpoint that serves only one of two required parameters', () => {
+    withSnapshot();
+    const both = meta({
+      oracle: {
+        query: 'within-budget',
+        params: {
+          workload: CHATBOT,
+          budget: 300,
+          supportedParameters: ['tools', 'seed'],
+        },
+      },
+    });
+    const passes = (call: Call) =>
+      withinBudget(success('Use c/d.', [call]), both).pass;
+    expect(passes(inLookup(stating(['tools'])))).toBe(false);
+    expect(passes(inSearch(['tools']))).toBe(false);
+    expect(passes(inLookup(stating(['tools', 'seed'])))).toBe(true);
+  });
+
+  it('passes over a search entry whose endpoints could not be read', () => {
+    const unread = searched('c/d', [10, 40], null, { required: ['tools'] });
+    expect(judge(unread)).toBe(false);
+  });
+
+  it('counts a later entry of a search page, past one that is no entry', () => {
+    const page = inSearch(['tools']);
+    const { models } = JSON.parse(page.output) as { models: object[] };
+    const output = JSON.stringify({
+      models: ['not an entry', null, { id: 'g/h', endpoints: [] }, ...models],
+    });
+    expect(judge({ ...page, output })).toBe(true);
+  });
+
+  it('does not count a model of a search that the snapshot lacks', () => {
+    const call = searched('z/z', [10, 40], [cheap], { required: ['tools'] });
+    expect(judge(call, 'Use z/z.')).toBe(false);
+  });
+});
+
+describe('endpoint slugs a search listed', () => {
+  it('counts them as sourced', () => {
+    withSnapshot();
+    const calls = [searched('a/b', [1, 4], [endpoint('openai/flex', 1, 4)])];
+    const run = success('Request `openai/flex`.', calls);
+    expect(inventedModels(run, meta({})).pass).toBe(true);
   });
 });
 
