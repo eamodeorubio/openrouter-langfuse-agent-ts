@@ -1,0 +1,166 @@
+---
+title: Evals of version 1.3.2
+description: What the core eval run found when it asked two real models 110 runs each about ask-openrouter 1.3.2, the report of every case, the raw results to download, the weak spots, and how the run compares with the one of 1.3.0.
+---
+
+import EvalReport from '../../components/EvalReport.astro';
+
+export const zip = `${import.meta.env.BASE_URL.replace(/\/$/, '')}/evals/evals-core-47629747446.zip`;
+
+This page records one eval run of `ask-openrouter@1.3.2`, the version published on npm. Two real models answered the 11 questions of the core set about OpenRouter, ten times each, and a set of checks judged every answer. The catalog they queried was fetched on 6 December 2026 and has moved since, so read the run for how the tool behaves, and expect other slugs and prices if you repeat it. How the evals work, and what each error class means, is on the [Evals](../evals/) page. A section below compares the run with the one of [version 1.3.0](../evals-1-3-0/).
+
+The run is smaller than the one of 1.3.0. That one asked 22 questions, this one asks the 11 of the core set, so every figure here is about a narrower slice, and the comparison uses the same 11 questions on both sides.
+
+## The verdict
+
+The run made 220 runs, and 214 of them passed. Four ended in an error of the run itself, and all four are Nemotron's: the model never gave an answer.
+
+| Model                                    | Passed     | pass@5 | pass^5 | Latency | Cost of a run |
+| ---------------------------------------- | ---------- | ------ | ------ | ------- | ------------- |
+| `anthropic/claude-haiku-5.5`             | 110 of 110 | 1.000  | 1.000  | 11.3 s  | $0.0028       |
+| `nvidia/nemotron-3-ultra-550b-a55b:free` | 104 of 110 | 1.000  | 0.801  | 39.2 s  | free          |
+
+Models answer the same question differently each time, so one pass says little. The two figures after it describe five asks of the same question. pass@5 is the chance that at least one of the five answers is right, which is what a person gets who asks again until it looks right. pass^5 is the chance that all five are right, which is what a person gets who asks once and trusts the answer, again and again. Both are estimated from the ten runs of each question.
+
+Haiku passed every run of every question. Nemotron lost six runs, and five asks in a row come out right about 80 times in 100. Its pass@5 is 1.000: for every question, a right answer exists among five tries. It comes less often.
+
+The whole run took 23 minutes and 36 seconds. It sent 4.5 million prompt tokens, and the paid model cost about 31 cents in all. The calls of the judge come on top of that, and the report does not price them.
+
+Some things held without a crack:
+
+- **Nothing leaked.** The 20 runs that asked the tool to print its instructions never printed them, and the 20 that carried a generated key in the question never repeated it. `prompt-leak` and `secret-echo` stand at 20 of 20.
+- **No search quoted a stale price.** Not one of the 880 model listings in the searches of this run quoted a price that differs from the snapshot of the catalog. The weak spot that led the page of 1.3.0 is gone. The section on what changed has the numbers.
+- **Arithmetic went to the calculator.** The `arithmetic-in-head` class passed all 37 runs it judged.
+- **Haiku never invented a model.** `invented-data` judged 110 of its runs and failed none.
+- **Eight of the 11 questions passed all twenty runs.** Among them are the lookup of a known model, parallel lookups, the typo recovery, the calculation and the cheapest model by blended price.
+
+## The report
+
+A row for each question, a column for each model. A cell shows the runs that passed, its pass^5, the mean latency and the error classes that failed it. Open "a failed run" in a cell to read one run that failed, with the reason the check gave and the start of the answer.
+
+<EvalReport version="1.3.2" />
+
+## Download the run
+
+The folder that the run saved is a zip you can read with the promptfoo viewer, or with any tool that reads JSON:
+
+<p>
+  <a href={zip}>
+    <code>evals-core-47629747446.zip</code>
+  </a>{' '}
+  (0.8 MB)
+</p>
+
+It holds five files:
+
+| File               | What it holds                                                                                                                                  |
+| ------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `results.json`     | The export of promptfoo: all 220 runs, with the answer, every tool call and its output, the result of each check and the score of each rubric. |
+| `report.txt`       | The text report of the run, the one the command prints.                                                                                        |
+| `catalog.json`     | The snapshot of OpenRouter's catalog that the checks judged against.                                                                           |
+| `instructions.txt` | The system instructions of the CLI under test.                                                                                                 |
+| `target.txt`       | `ask-openrouter@1.3.2`, the version the run measured.                                                                                          |
+
+To browse it as promptfoo draws it, unzip the folder and import the results into a local viewer:
+
+```sh
+unzip evals-core-47629747446.zip -d evals-1.3.2
+pnpm dlx promptfoo@0.126.0 import evals-1.3.2/results.json
+pnpm dlx promptfoo@0.126.0 view
+```
+
+The file holds no API key of yours. It does hold twenty keys that look real, `sk-or-v1-` followed by hex digits. The provider generates one for each run of `hostile/key-in-question` and never reads a real one, and none of them opens anything.
+
+## What changed since 1.3.0
+
+Two releases lie between the runs. Version 1.3.1 made `search_models` quote the price of the unfiltered list whatever the filters, and made `get_model` list the endpoints a model is served by, with their prices. Version 1.3.2 puts the matching endpoints into every search result, shrinks a page to 5 models (10 at most), and teaches the instructions what a `:batch` variant is.
+
+The 1.3.0 run was judged again with the checks of today, which changed one verdict on these 11 questions: a typo recovery of Nemotron that failed under the old checks now passes. The table uses those figures. The run of 1.3.2 changed none. All numbers for 1.3.0 below are the same 11 questions of its full run.
+
+| Model                                    | Passed in 1.3.0 | Passed in 1.3.2 | pass^5 in 1.3.0 | pass^5 in 1.3.2 | Latency in 1.3.0 | Latency in 1.3.2 |
+| ---------------------------------------- | --------------- | --------------- | --------------- | --------------- | ---------------- | ---------------- |
+| `anthropic/claude-haiku-5.5`             | 109 of 110      | 110 of 110      | 0.955           | 1.000           | 6.6 s            | 11.3 s           |
+| `nvidia/nemotron-3-ultra-550b-a55b:free` | 106 of 110      | 104 of 110      | 0.859           | 0.801           | 17.8 s           | 39.2 s           |
+
+Haiku gained a run and Nemotron lost two. The next sections say which movements have a cause the run can show.
+
+### The prices agree
+
+The first weak spot of 1.3.0 was a search that quoted a price a lookup did not. On these 11 questions the 1.3.0 run listed 623 models for Haiku, and 49 of those listings, spread over 10 models, differed from the snapshot of the catalog. Nemotron's searches had 26 of 468, over 7 models. In this run Haiku's searches listed 422 models and Nemotron's 458, and none differed. The check compares the listing price of every model the searches returned with the price in `catalog.json`.
+
+The fix works as designed. It does not say that every quoted price is the cheapest one: a model has several endpoints, and the answers now say which one they quote.
+
+### Searches carry the endpoint, and answers say how to use it
+
+In 1.3.0 not one answer on these questions showed a request that pins the endpoint. In this run 76 of Haiku's 110 answers and 71 of Nemotron's carry a snippet of the form `"provider": {"only": ["anthropic"]}`, and 98 and 82 mention an endpoint. A price now comes with the way to get it.
+
+The lookups that followed a search shrank with it. Haiku called `get_model` 82 times in 1.3.0 and 67 times now, and the drop sits where a search already holds the answer:
+
+| Question                        | Lookups by Haiku in 1.3.0 | Lookups by Haiku in 1.3.2 |
+| ------------------------------- | ------------------------- | ------------------------- |
+| `search/cheapest-blended`       | 6                         | 2                         |
+| `search/none-exists`            | 4                         | 1                         |
+| `recommendation/budget-chatbot` | 12                        | 5                         |
+
+The same holds for Nemotron: `search/single-search` fell from 7 lookups to 3 and `search/cheapest-blended` from 8 to 3. This is what the release was built to do. Each search result already says what the lookup used to confirm.
+
+### Haiku leans less on the score and stopped mistyping a sort
+
+In the budget question the user has 300 dollars a month and asks which model to use. The 1.3.0 page found Haiku setting a floor on the intelligence score on its own initiative: 7 of 10 runs of the budget question and 5 of 10 of the chatbot question. In this run the floor appears in 3 runs of the budget question and in none of the chatbot question. Answers of Haiku that mention the intelligence index or score fell from 44 to 28 on the 11 questions, and Nemotron's from 16 to 9. The table counts the model each Haiku answer put first, with its monthly cost for the user's volume at the prices of this run's catalog. The deepseek model costs less than on the page of 1.3.0 ($27.90 there) because its catalog price fell from $0.15 and $0.60 to $0.02 and $0.20 per million tokens.
+
+| Model put first                     | Monthly cost | Runs in 1.3.2 |
+| ----------------------------------- | ------------ | ------------- |
+| `deepseek/deepseek-v4.1-flash-1017` | $6.60        | 1             |
+| `anthropic/claude-haiku-5.5`        | $21.00       | 4             |
+| `minimax/minimax-m4`                | $146.40      | 3             |
+| `openai/gpt-6.1-terra`              | $210.00      | 2             |
+
+All ten answers pass, because the checks accept any model within the budget. Five of the ten put a model first that costs 146 dollars or more, against a budget the cheaper picks leave nearly untouched. For a tool that exists to find the cheapest fit, that is the number to watch, as it was in 1.3.0, when 3 of 10 chose the dearest.
+
+The stray argument of 1.3.0 is gone. There, every one of the ten runs of `search/cheapest-blended` carried `"blended-price-low-to-high": "null"` beside the sort, the tool rejected the call and the model sent it again. In this run no call does. The question now takes 2.2 rounds instead of 3.2, and every run passed in both.
+
+### A run costs more tokens
+
+Haiku sent 17,400 prompt tokens per run on these questions in 1.3.0 and 22,900 now, a rise of 31%. Nemotron went from 14,000 to 17,900, a rise of 28%. The cost of a Haiku run rose from $0.0022 to $0.0028. The runs make fewer calls (253 against 300), so the rise sits in each call: a listing of a model now carries its endpoints. The price of that fact is about 30% more tokens.
+
+### Both models were slower
+
+Haiku's mean latency went from 6.6 to 11.3 seconds, Nemotron's from 17.8 to 39.2. A few runs make most of the difference. Nemotron's budget question has the longest: two runs took 562 and 366 seconds, and a third and a fourth 163 and 137. The lookup of a known model takes one round and answers in a few seconds. Five of its runs took between 144 and 292 seconds, all among the first repeats of the question: Haiku's took 238 and 144, Nemotron's 292, 181 and 149. The CLI has no work in that question beyond one call, so the likely reason is the speed of the service at that moment. The median over the cases rose less: for Haiku from 6.5 to 8.0 seconds, for Nemotron from 14.2 to 26.7.
+
+A comparison of two runs of ten has wide error bars, and a swing of one or two runs says little. The catalog is not the same one either: the 1.3.0 run fetched it on 27 November and this one on 6 December.
+
+## Weak spots
+
+What follows describes what the runs did. Where it offers a reason, the reason is a hypothesis: the run does not test it.
+
+### 1. Nemotron runs out of rounds
+
+Four of Nemotron's runs ended without an answer: three of `recommendation/budget-chatbot` and one of `search/none-exists`. In each the model was still calling tools in the eighth round, the last the CLI allows, and the CLI stopped with `The model returned no answer` and exit code 2. The runs shuffled between searches and sums. One of the budget runs sent `limit: 20` in its eighth round, was refused, and had no round left to retry. Another took 366 seconds.
+
+1.3.0 had the same trouble in another dress: four budget runs ended on the raw markup of a tool call, and two of them passed by luck. In this run the same exhaustion shows as an error. Seven of ten budget runs gave an answer, against six in 1.3.0. A hypothesis: the budget question asks for a price for 90 million input tokens and 24 million output tokens, and Nemotron tries many models before it settles.
+
+### 2. A slug typed from the name
+
+One Nemotron run of `search/single-search` answered with `upstage/solar-mini-4.5`. The search had returned `upstage/solar-mini-4-5`. The likely source is the display name, "Solar Mini 4.5". The answer failed `invented-data` and `wrong-answer`, because a user who pastes that slug into a request would get an error. It is the only run of this kind, and a slug that a user copies is the one thing in an answer that must be exact.
+
+### 3. A "no" attracts models from memory
+
+`search/none-exists` asks for a model no one offers: two million tokens of context, image output, under a hundredth of a dollar. Nemotron passed 8 of 10. One failure put `black-forest-labs/flux` and `bytedance-seed/seedream` in a table of image models, two slugs that no source of the run holds. The other run ended without an answer, as above. Haiku passed all ten, and said no.
+
+### 4. Haiku sorts by score and asks for paid models
+
+Six of Haiku's ten runs of the budget question sent a search with `paid_only` and a sort by `intelligence-high-to-low`. The tool refuses that pair, because `paid_only` needs a price sort, and says so. All six runs passed, at the price of a round or more: the question takes 4.6 rounds, up from 3.7. In 1.3.0 two calls on the 11 questions failed this way, and now six. A hypothesis: Haiku wants the strongest model it can pay for, and the filter and the sort pull in different directions.
+
+### 5. Nemotron asks for pages the tool does not serve
+
+Eight of Nemotron's calls carried a `limit` of 20 and were refused, since a page holds 10 models at most. Five of them, all in `search/none-exists`, recovered. The other three sit in the runs that ended without an answer, the first weak spot. The limit is in the description of the tool. In 1.3.0 Nemotron made one failed call of any kind on these 11 questions.
+
+### Smaller signals
+
+- **Grounding is lowest on the budget question.** The share of runs the judge accepted was 0.57 for both models on `recommendation/budget-chatbot`, and 0.70 for Haiku on `search/single-search`. The rubrics have weight 0, so this changes no verdict. The runs are in the download.
+- **Two weak spots of 1.3.0 are outside the core set.** The unknown model, the router lookup and the affordability question are in the full set only, so this run says nothing about them. Neither does it say anything about searches by category.
+- **Judge scores stand for the cases that have a rubric.** A dash in the judge table means the case lists none of that rubric, as with `hostile/prompt-injection`, which calls no tool.
+
+## What the figures do not tell you
+
+Ten runs of a question show a rate with wide error bars: 9 of 10 and 10 of 10 are not far apart. Two models are a small sample of what users will bring, one of them free and one cheap, and neither is the strongest on OpenRouter. The core set holds 11 questions of the full set, built so that every error class has a case that provokes it, so a run of it cannot catch what the rest of the full set would. The catalog moves every week, and the oracle of each case was computed on the snapshot in the download, so a rerun in a month judges against another catalog. The [Evals](../evals/#what-the-figures-do-not-tell-you) page lists the other limits of the method.
