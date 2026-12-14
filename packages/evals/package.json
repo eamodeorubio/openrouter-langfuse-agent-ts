@@ -25,10 +25,10 @@
   "devDependencies": {
     "@stryker-mutator/core": "^10.1.1",
     "@stryker-mutator/vitest-runner": "^10.1.1",
-    "@types/node": "^26.6.11",
+    "@types/node": "^26.6.12",
     "@vitest/coverage-v8": "4.1.12",
     "fast-check": "^4.11.0",
-    "promptfoo": "0.126.0",
+    "promptfoo": "0.127.0",
     "tsx": "^4.23.15",
     "typescript": "^7.0.2",
     "vitest": "4.1.12",
